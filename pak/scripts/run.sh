@@ -76,7 +76,7 @@ unset UMRK_RA_ACCOUNT_VERSION UMRK_RA_ACCOUNT_STATE UMRK_RA_ACCOUNT_USERNAME \
     UMRK_RA_ACCOUNT_PASSWORD UMRK_RA_ACCOUNT_REVISION \
     JAWAKA_CHEEVOS_USERNAME JAWAKA_CHEEVOS_PASSWORD
 
-: "${PLATFORM:=mlp1}"
+: "${PLATFORM:=rgdsplus}"
 : "${SDCARD_PATH:=/mnt/sdcard}"
 : "${USERDATA_PATH:=$SDCARD_PATH/.userdata/$PLATFORM}"
 : "${LOGS_PATH:=$USERDATA_PATH/logs}"
@@ -461,6 +461,26 @@ ini_set "$GAME_INI" paths screenshots "$SHOTS_DIR" || die "cannot bind screensho
 ini_set "$GAME_INI" paths cache "$CACHE_DIR" || die "cannot bind cache path"
 ini_set "$GAME_INI" paths firmware_override "$GAME_DIR/firmware.ovr" || die "cannot bind firmware sidecar"
 
+# --- two panels ---------------------------------------------------------------
+# On the RG DS Plus the DS's two screens take a panel each (dual_window in the
+# defaults). DSperate refuses to start in that mode with one display, so a game
+# falls back to one window while the OS keeps the second panel off: per game,
+# because that file wins over the global one, and undone by the next launch
+# that finds both.
+PANELS=0
+for _c in /sys/class/drm/card*-*/enabled; do
+    [ "$(cat "$_c" 2>/dev/null)" = enabled ] && PANELS=$((PANELS + 1))
+done
+DUAL=0
+if [ "$PLATFORM" = rgdsplus ]; then
+    if [ "$PANELS" -ge 2 ]; then
+        DUAL=1
+        ini_unset "$GAME_INI" video dual_window || die "cannot set the two-panel mode"
+    else
+        ini_set "$GAME_INI" video dual_window false || die "cannot set the two-panel mode"
+    fi
+fi
+
 # --- TATE --------------------------------------------------------------------
 # TATE is the same emulator with the two DS screens stacked down a portrait
 # picture. DSperate turns its picture a quarter (DS_ROTATE, below), so on the
@@ -663,8 +683,8 @@ fi
 # the window's left edge, which is the clockwise turn the controls above
 # assume. Otherwise DS_ROTATE is cleared so an inherited value cannot turn it.
 export SDL_VIDEODRIVER=wayland
-export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/gg/xdg}"
 export SDL_JOYSTICK_DISABLE_UDEV=1
 if [ "$TATE" = 1 ]; then
     export DS_ROTATE=270
@@ -676,7 +696,17 @@ fi
 # page cache usually fills it, so the allocation fails and the picture falls
 # back to the slower window surface. Weston on the MLP1 accepts buffers from
 # the non-contiguous heap, so name it and skip the CMA attempt.
-export DS_DMA_HEAP=system-uncached
+#
+# That heap is the MLP1's stock kernel's. The RG DS Plus has the system and CMA
+# heaps alone, and DSperate's own order (system first where the display can scan
+# it) is right there, so nothing is named. SDL numbers the bottom panel 0 (DSI-1)
+# and the top one 1 (DSI-2) under Weston, the reverse of DSperate's default.
+if [ "$PLATFORM" = rgdsplus ]; then
+    unset DS_DMA_HEAP
+    [ "$DUAL" = 1 ] && export DS_DUAL_SCREENS="${DS_DUAL_SCREENS:-upper=1,lower=0:goodix}"
+else
+    export DS_DMA_HEAP=system-uncached
+fi
 
 # The frozen controller roster that Jawaka publishes for the launch is kept.
 # Without one, SDL scans for itself; a direct-launch fallback is not invented.
@@ -708,6 +738,7 @@ set -- --config "$GLOBAL_INI" --cache-root-only --single-rom \
        --save "$SAVES_DIR/$ROM_STEM.sav" \
        --fullscreen --no-mic \
        --managed-account-dir "$MANAGED_DIR"
+
 
 [ -n "$ARM9" ] && set -- "$@" --bios9 "$ARM9"
 [ -n "$ARM7" ] && set -- "$@" --bios7 "$ARM7"
