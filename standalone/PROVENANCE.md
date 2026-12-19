@@ -135,7 +135,11 @@ the launch instead of starting blank.
 v4.1.0 can also use a DraStic `.dsv` or RetroArch `.srm`, found in the saves
 folder or beside the ROM. The wrapper names the battery save with `--save`, and
 upstream then skips that search, so the pak never offers or writes another
-emulator's file.
+emulator's file. Checked on the MLP1 with made-up DraStic saves beside the ROM,
+in `Saves/NDS` and in DraStic's backup folder: none was loaded. With `--saves`
+instead, DSperate used the one beside the ROM, wrote the game's next save into
+it and kept its footer, and asked when there was a `.sav` as well; it never looks
+in the other two folders.
 
 Upstream v4.6.0 writes state format 4 and reads only format 4
 (`src/core/state/state.h`: `FORMAT_VERSION` 4, `OLDEST_READABLE_VERSION` 4),
@@ -245,6 +249,32 @@ system pages, and takes the `system` heap first where it can. On a vendor kernel
 the name still matters: DSperate would prefer a CMA pool that page cache usually
 fills (on the MLP1's stock kernel, 16 MB for four or five panel-sized buffers).
 
+Checked on an MLP1 on xylem 0.2.1.1 on 2026-12-19, through real Leaf launches:
+the log says `dmabuf: 960x720, 5 buffers (13.2 MiB) from /dev/dma_heap/system`
+and `GPU present on Mali-G52 ... (dma-buf import, dmabuf scanout)`, with `rot 0`
+for DSperate and `rot 270` for TATE. With 3.5.0's launcher, which names
+`system-uncached` regardless, the same binary logs `no usable dmabuf source` and
+draws through the OpenGL ES 2 renderer: Golden Sun: Dark Dawn then went over
+budget on 71 of 1,500 frames once the time spent waiting on the present is
+counted, against none.
+
+v4.6.0 counts the frames the compositor never showed. In Spirit Tracks that is
+92 to 109 of 1,500, replaced by the next frame before a refresh. 3.5.0 does not
+count them, but it commits frames just as unevenly: from both versions' Wayland
+logs, 133 to 140 of 1,500 commits are followed by another within one refresh
+for 3.5.0 and 142 to 143 for 4.6.0.
+
+### Sound
+
+v4.6.0 writes to ALSA itself when SDL's audio driver is ALSA, which it is on
+xylem (its SDL has no PulseAudio driver). xylem's default ALSA device is
+PulseAudio's plugin, and through it that path plays silence: ten seconds
+recorded from the output's monitor during New Super Mario Bros. held no sound at
+all, PulseAudio reported 0 ms buffered throughout, and DSperate saw an empty
+queue on every frame. The wrapper sets upstream's `DS_AUDIO_SDL=1`, which keeps
+SDL's own device: the same recording then has normal sound with no gaps, and 75
+to 110 ms stay buffered, as with 3.5.0.
+
 ## Profile-guided optimisation
 
 The build consumes a PGO profile trained with **this same toolchain** (Buildroot
@@ -324,7 +354,7 @@ Tracks varies from run to run on the same build (1.2% to 6.0% across these
 sessions). The scene trains on the same attract-mode race that was measured; a
 race played with input has not been measured.
 
-The scene stays for 3.5.0. Measured on 2026-11-20 the same way, alternating
+The scene stays for 4.6.0, whose numbers are in the README. For 3.5.0: Measured on 2026-11-20 the same way, alternating
 with the published 3.0.5 (five runs each): 3.5.0 held Mario Kart DS at 0.3%
 over (worst run 7 frames), against 3.0.5's 3.9%, one of whose runs again went
 over in a burst (249 frames).

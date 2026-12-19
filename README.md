@@ -40,7 +40,26 @@ Two clean builds reproduce the profile-guided binary `7828a06f...`, trained on
 ten scenes plus upstream's five GPU 3D repeats, with GCC 15.2.0 from the
 digest-pinned `xylem-toolchain` image. `--version` prints `v4.6.0 (6e87946)`.
 
-4.6.0 has not been checked on a device yet.
+Checked on an MLP1 on 2026-12-19, on xylem 0.2.1.1 (`a679a7a`) with Leaf
+0.14.0+xylem.20261216. The picture goes straight to the compositor from the
+kernel's `system` heap, in DSperate and in DSperate TATE, and TATE's picture is
+turned the right way. A layout picked in TATE with the hotkey stayed in TATE.
+The folder `make package-leaf` writes started from Leaf's launcher too. Not
+checked for 4.6.0: the controls by hand, suspend and resume, loading a 3.5.0
+save state, RetroAchievements sign-in, Bluetooth sound, a second card, and the
+RG DS Plus.
+
+Measured on the same MLP1 through real Leaf launches, at the normal 60 fps cap,
+over frames 900 to 2400 of each game's boot with no input (frames 1200 to 3000
+for New Super Mario Bros.), alternating with 3.5.0 under the same launcher. Two
+passes each, and five for Mario Kart DS. Both ran every game at full speed:
+
+| Game | 3.5.0 frames over 16.7 ms | 4.6.0 frames over 16.7 ms | 3.5.0 time per frame | 4.6.0 time per frame |
+| --- | --- | --- | --- | --- |
+| New Super Mario Bros. | 0 of 3,600 | 0 of 3,600 | 10.5 ms | 10.1 ms |
+| Golden Sun: Dark Dawn | 0 of 3,000 | 2 of 3,000 | 10.0 ms | 10.0 ms |
+| The Legend of Zelda: Spirit Tracks | 0 of 3,000 | 0 of 3,000 | 11.3 ms | 9.3 ms |
+| Mario Kart DS | 13 of 7,500 | 20 of 7,500 | 7.6 ms | 7.3 ms |
 
 What 4.6.0 changes for you:
 
