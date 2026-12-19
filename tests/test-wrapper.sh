@@ -353,6 +353,8 @@ check_line "$OUT.video" "heap=unset" "TATE leaves the dmabuf heap to DSperate"
 if grep -q '^--layout$' "$OUT"; then fail "TATE forces the layout on the command line"; else pass; fi
 check_line "$TATE_INI" "layout = vertical" "TATE starts stacked"
 check_line "$TATE_INI" "layout_cycle = vertical,single,dominant_v" "TATE cycles portrait layouts only"
+check_line "$TATE_INI" "screen = top" "TATE keeps its main screen to itself"
+if grep -q '^screen = ' "$PLAIN_INI"; then fail "plain DSperate gets a main screen of its own"; else pass; fi
 # The shipped global binds x = x and y = y and leaves a, b, the d-pad and the
 # stick at DSperate's defaults (a = b, b = a, dpup..., leftx/lefty).
 check_line "$TATE_INI" "up = dpleft" "TATE up is the global left"

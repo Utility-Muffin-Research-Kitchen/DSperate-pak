@@ -518,6 +518,11 @@ if [ "$TATE" = 1 ]; then
     cfg_ensure_key "$GAME_INI" video layout vertical || die "cannot set the TATE layout"
     cfg_ensure_key "$GAME_INI" video layout_cycle vertical,single,dominant_v ||
         die "cannot set the TATE layout"
+    # The screen the single and large-and-small layouts favour is TATE's own too:
+    # DSperate keeps a hotkey's choice in this file only for a key it already
+    # has, and in the shared config otherwise.
+    _screen="$(ini_get "$GLOBAL_INI" video screen)"
+    cfg_ensure_key "$GAME_INI" video screen "${_screen:-top}" || die "cannot set the TATE layout"
 
     # On the panel the controls turn with the MLP1: each DS button takes the
     # global binding of the one a quarter turn round from it, and the stick's

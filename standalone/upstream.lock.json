@@ -84,8 +84,13 @@
     },
     {
       "file": "0005-dsperate-ra-account-adapter.patch",
-      "sha256": "15f4b98abadff61db321dfae7f2981791598c44e021f3051a0621f1c36c28e14",
+      "sha256": "6572593617367c978223ace5903c088581a006e15d3f6c8bb1004c1d0453ece1",
       "note": "The standalone-ra-account-v1 consumer. Adds the shared contract classifier and marker (verbatim with the Flycast consumer and the leaf-contracts reference), the managed-account bridge with its own checked token writer (same-directory temporary, write, fsync, close, rename, each checked; the revision is accepted only after it), and the native login wiring (import, one password retry, sign-out). Captures and scrubs UMRK_RA_ACCOUNT_* at startup; an explicit cheevos.enabled = false or --no-cheevos wins over a managed account; bridge failures reach the native pop-up path even with toasts off; an unmanaged sign-in stays session-only as upstream. Never writes a password or token to a log or argv."
+    },
+    {
+      "file": "0006-hotkey-layout-stays-per-game.patch",
+      "sha256": "c45cfb401f3f71d92b8fc7eb7afeb4f37ab1a91fc6513a00d1281e29a951e052",
+      "note": "Keeps a layout picked with the hotkeys in the game's own file when that file already sets the key. v4.6.0 made the hotkeys follow the menu's SAVE TO, which is GLOBAL by default: DSperate TATE, whose file always sets the layout, would forget the pick, and plain DSperate would start in TATE's portrait layout. See PROVENANCE.md."
     }
   ],
   "toolchain": {
@@ -102,7 +107,7 @@
   },
   "artifact": {
     "file_name": "dsperate",
-    "sha256": "6b5713d6f9e2bba6ee20027d0ff77fd29884683a6d8a1d8d2e8bf7b2712cba96",
+    "sha256": "7828a06fe132d8d14eea8a5a1f7def2c886d93573fc04d9407b76fef1694269b",
     "size_bytes": 6746888,
     "note": "Recorded after two clean FORCE=1 PGO builds agree on the v4.6.0 candidate. CI is the independent second-machine verifier; investigate any mismatch rather than overwriting this value."
   },

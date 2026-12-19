@@ -1451,7 +1451,7 @@ index 0000000..1f954fc
 +
 +} // namespace ds::cheevos::ra_account
 diff --git a/src/frontend/sdl/main.cpp b/src/frontend/sdl/main.cpp
-index 362fd49..966951a 100644
+index 362fd49..2ccf94b 100644
 --- a/src/frontend/sdl/main.cpp
 +++ b/src/frontend/sdl/main.cpp
 @@ -34,6 +34,7 @@
@@ -1495,7 +1495,7 @@ index 362fd49..966951a 100644
    apply_cli();
    if (inspect_cart_arg) return inspect_cart(inspect_cart_arg, cfg.flag("cart.single_nds", false));
    const std::string bios9 = cfg.str("paths.bios9"), bios7 = cfg.str("paths.bios7");
-@@ -4347,7 +4358,18 @@ sdl_ready:
+@@ -4347,7 +4358,19 @@ sdl_ready:
    // RetroAchievements, Casual mode. Off unless asked for; every failure is
    // reported once and then ignored.
    ds::cheevos::Client cheevos;
@@ -1507,7 +1507,8 @@ index 362fd49..966951a 100644
 +  // nothing on disk changes. Otherwise a managed account (configured,
 +  // suppressed or signed out) turns achievements on so the account page can
 +  // report it, and import() decides whether anything authenticates.
-+  const bool cheevos_setting = cfg.has("cheevos.enabled");
++  // The Lite profile pins the setting off, which Config::has does not see.
++  const bool cheevos_setting = cfg.has("cheevos.enabled") || ds::sdl::Config::pinned("cheevos.enabled");
 +  const bool cheevos_setting_on = cfg.flag("cheevos.enabled", false);
 +  ds::cheevos::ra_account::setManagedDir(cfg.str("cheevos.managed_dir"));
 +  ds::cheevos::ra_account::import(cheevos_setting && !cheevos_setting_on);
@@ -1515,7 +1516,7 @@ index 362fd49..966951a 100644
  #endif
  #if DSPERATE_NET
    std::unique_ptr<ds::net::LanMp> lan;
-@@ -4566,7 +4588,8 @@ sdl_ready:
+@@ -4566,7 +4589,8 @@ sdl_ready:
        // toast, which is drawn onto the canvas afterwards.
        if (m.kind == ds::cheevos::Message::Kind::Unlock && cfg.flag("cheevos.auto_screenshot", false))
          shot_pending = true;
@@ -1525,7 +1526,7 @@ index 362fd49..966951a 100644
        Toast t;
        t.header = m.kind == ds::cheevos::Message::Kind::Unlock ? tr("ACHIEVEMENT UNLOCKED")
                 : m.kind == ds::cheevos::Message::Kind::Problem ? "RETROACHIEVEMENTS" : nullptr;
-@@ -4589,20 +4612,38 @@ sdl_ready:
+@@ -4589,20 +4613,38 @@ sdl_ready:
      }
      std::string status() const override {
        if (!c) return tr("NOT AVAILABLE IN THIS BUILD");
@@ -1573,7 +1574,7 @@ index 362fd49..966951a 100644
      }
      std::string progress() const override {
        if (!c || sum.total == 0) return {};
-@@ -4732,6 +4773,27 @@ sdl_ready:
+@@ -4732,6 +4774,27 @@ sdl_ready:
        // A password is never kept; an expired token fails and the player
        // signs in again from the menu.
        ds::cheevos::Credentials creds;
@@ -1601,7 +1602,7 @@ index 362fd49..966951a 100644
        // A token file named on the command line overrides whatever is
        // stored; nothing is written back, the file isn't ours.
        const std::string token_file = cfg.str("cheevos.token_file");
-@@ -4761,6 +4823,7 @@ sdl_ready:
+@@ -4761,6 +4824,7 @@ sdl_ready:
        }
        if (!creds.empty()) cheevos.sign_in_with_token(creds.username, creds.token);
        else std::fprintf(stderr, "cheevos: not signed in\n");
