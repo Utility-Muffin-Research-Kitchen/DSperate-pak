@@ -60,17 +60,23 @@ for v in UMRK_RA_ACCOUNT_VERSION UMRK_RA_ACCOUNT_STATE UMRK_RA_ACCOUNT_USERNAME 
     eval "set_=\${$v+1} val_=\${$v-}"
     if [ -n "$set_" ]; then printf '%s=[%s]\n' "$v" "$val_" >>"$DS_FAKE_OUT.env"; fi
 done
-printf '%s\n' "$SDL_VIDEODRIVER" "${DS_ROTATE-unset}" "heap=${DS_DMA_HEAP-unset}" >"$DS_FAKE_OUT.video"
+printf '%s\n' "$SDL_VIDEODRIVER" "${DS_ROTATE-unset}" "heap=${DS_DMA_HEAP-unset}" \
+    "display=${WAYLAND_DISPLAY-unset}" "runtime=${XDG_RUNTIME_DIR-unset}" >"$DS_FAKE_OUT.video"
 FAKE
 cat >"$PAK/bin/dsperate-notice" <<'FAKE'
 #!/bin/sh
 [ -n "${DS_NOTICE_OUT:-}" ] || exit 0
 : >"$DS_NOTICE_OUT"
 for a in "$@"; do printf '%s\n' "$a" >>"$DS_NOTICE_OUT"; done
+printf '%s\n' "display=$WAYLAND_DISPLAY" "runtime=$XDG_RUNTIME_DIR" >"$DS_NOTICE_OUT.video"
 exit 0
 FAKE
 chmod 755 "$PAK/scripts/run.sh" "$PAK/bin/dsperate" "$PAK/bin/dsperate-notice"
 
+# /dev/dma_heap as xylem's kernel and a vendor kernel have it.
+mkdir -p "$TMP/heaps-xylem" "$TMP/heaps-vendor"
+: >"$TMP/heaps-xylem/system"
+: >"$TMP/heaps-vendor/system-uncached"
 mkdir -p "$SD/Roms/NDS/Some Folder" "$SD/Saves" "$SD/States" "$SD/BIOS/NDS" "$TMP/run"
 ROM="$SD/Roms/NDS/Some Folder/Game (USA).nds"
 : >"$ROM"
@@ -87,7 +93,9 @@ run_wrapper() {
     STATES_PATH="${TEST_SOURCE:-$SD}/States" \
     BIOS_PATH="$SD/BIOS" \
     UMRK_RUNTIME_PATH="$TMP/run" \
-    XDG_RUNTIME_DIR="$TMP/run" \
+    XDG_RUNTIME_DIR="${TEST_XDG_RUNTIME-$TMP/run}" \
+    WAYLAND_DISPLAY="${TEST_WAYLAND-}" \
+    DS_DMA_HEAP_DIR="${TEST_HEAPS:-$TMP/heaps-xylem}" \
     sh "$PAK/scripts/run.sh" "$@"
 }
 
@@ -159,7 +167,17 @@ check_contains "$SD/.userdata/mlp1/dsperate/dsperate.ini" "stick_deadzone = 1200
 ( SDL_VIDEODRIVER=kmsdrm DS_ROTATE=90 DS_DMA_HEAP=cma-uncached run_wrapper "$ROM" )
 check_contains "$OUT.video" "wayland" "forces Weston backend"
 check_contains "$OUT.video" "unset" "clears rotation"
-check_contains "$OUT.video" "heap=system-uncached" "pins the non-contiguous dmabuf heap"
+check_line "$OUT.video" "heap=unset" "names no dmabuf heap the kernel does not have"
+( TEST_HEAPS="$TMP/heaps-vendor" run_wrapper "$ROM" )
+check_line "$OUT.video" "heap=system-uncached" "names the non-contiguous heap where it exists"
+
+# The session socket: xylem's by default, the launcher's when it names one.
+( TEST_XDG_RUNTIME= run_wrapper "$ROM" )
+check_line "$OUT.video" "display=wayland-1" "defaults to xylem's Wayland display"
+check_line "$OUT.video" "runtime=/run/xylem/xdg" "defaults to xylem's runtime directory"
+( TEST_WAYLAND=wayland-7 run_wrapper "$ROM" )
+check_line "$OUT.video" "display=wayland-7" "keeps the launcher's Wayland display"
+check_line "$OUT.video" "runtime=$TMP/run" "keeps the launcher's runtime directory"
 
 # --- optional BIOS -----------------------------------------------------------
 : >"$SD/BIOS/NDS/nds_bios_arm9.bin"
@@ -330,7 +348,7 @@ TATE_INI="$TATE_XDG/dsperate/games/Game (USA).ini"
 check_line "$TATE_INI" "states = $SD/States/DSperate/$KEY1" "TATE shares the states path"
 check_line "$TATE_INI" "cache = $SD/.userdata/mlp1/dsperate/cache/$KEY1" "TATE shares the cache"
 [ "$(sed -n 2p "$OUT.video")" = 270 ] && pass || fail "TATE turns the picture a quarter"
-check_contains "$OUT.video" "heap=system-uncached" "TATE keeps the dmabuf heap pin"
+check_line "$OUT.video" "heap=unset" "TATE leaves the dmabuf heap to DSperate"
 [ "$(tail -n 1 "$OUT")" = "$ROM" ] && pass || fail "TATE content path is the last argument"
 if grep -q '^--layout$' "$OUT"; then fail "TATE forces the layout on the command line"; else pass; fi
 check_line "$TATE_INI" "layout = vertical" "TATE starts stacked"
@@ -423,6 +441,18 @@ rc=$?
 [ ! -e "$OUT" ] && pass || fail ".7z should not launch the emulator"
 check_contains "$NOTICE" "not supported" ".7z notice title"
 check_contains "$NOTICE" ".7z" ".7z notice names the format"
+
+# The message finds xylem's session by itself, with and without Leaf's font.
+TEST_XDG_RUNTIME= DS_NOTICE_OUT="$NOTICE" run_wrapper "$SEVEN" >/dev/null 2>&1
+check_line "$NOTICE.video" "display=wayland-1" "notice defaults to xylem's Wayland display"
+check_line "$NOTICE.video" "runtime=/run/xylem/xdg" "notice defaults to xylem's runtime directory"
+: >"$TMP/font.ttf"
+rm -f "$NOTICE.video"
+TEST_XDG_RUNTIME= CAT_FONT_PATH="$TMP/font.ttf" DS_NOTICE_OUT="$NOTICE" run_wrapper "$SEVEN" >/dev/null 2>&1
+check_contains "$NOTICE" "--font" "notice uses Leaf's font when there is one"
+check_line "$NOTICE.video" "display=wayland-1" "notice with a font defaults to xylem's Wayland display"
+check_line "$NOTICE.video" "runtime=/run/xylem/xdg" "notice with a font defaults to xylem's runtime directory"
+unset TEST_XDG_RUNTIME CAT_FONT_PATH
 
 # Every case sets all three explicitly: an assignment before a function call
 # persists in this shell, so a failure mode would otherwise leak forward. They
