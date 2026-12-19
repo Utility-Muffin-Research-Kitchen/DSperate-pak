@@ -61,7 +61,8 @@ for v in UMRK_RA_ACCOUNT_VERSION UMRK_RA_ACCOUNT_STATE UMRK_RA_ACCOUNT_USERNAME 
     if [ -n "$set_" ]; then printf '%s=[%s]\n' "$v" "$val_" >>"$DS_FAKE_OUT.env"; fi
 done
 printf '%s\n' "$SDL_VIDEODRIVER" "${DS_ROTATE-unset}" "heap=${DS_DMA_HEAP-unset}" \
-    "display=${WAYLAND_DISPLAY-unset}" "runtime=${XDG_RUNTIME_DIR-unset}" >"$DS_FAKE_OUT.video"
+    "display=${WAYLAND_DISPLAY-unset}" "runtime=${XDG_RUNTIME_DIR-unset}" \
+    "audio_sdl=${DS_AUDIO_SDL-unset}" >"$DS_FAKE_OUT.video"
 FAKE
 cat >"$PAK/bin/dsperate-notice" <<'FAKE'
 #!/bin/sh
@@ -170,6 +171,8 @@ check_contains "$OUT.video" "unset" "clears rotation"
 check_line "$OUT.video" "heap=unset" "names no dmabuf heap the kernel does not have"
 ( TEST_HEAPS="$TMP/heaps-vendor" run_wrapper "$ROM" )
 check_line "$OUT.video" "heap=system-uncached" "names the non-contiguous heap where it exists"
+
+check_line "$OUT.video" "audio_sdl=1" "keeps SDL's audio device, which buffers through PulseAudio"
 
 # The session socket: xylem's by default, the launcher's when it names one.
 ( TEST_XDG_RUNTIME= run_wrapper "$ROM" )

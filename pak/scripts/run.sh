@@ -690,6 +690,12 @@ else
     unset DS_DMA_HEAP
 fi
 
+# DSperate 4.6 writes straight to ALSA when SDL's audio driver is ALSA, as it is
+# on xylem. ALSA's default device there is PulseAudio, and through it that path
+# never builds up a buffer: the stream runs empty between frames and the sound
+# breaks up. This keeps SDL's own device, which holds its usual 3 frames.
+export DS_AUDIO_SDL=1
+
 # The frozen controller roster that Jawaka publishes for the launch is kept.
 # Without one, SDL scans for itself; a direct-launch fallback is not invented.
 if [ -n "${SDL_JOYSTICK_DEVICE:-}" ]; then
