@@ -254,9 +254,9 @@ the log says `dmabuf: 960x720, 5 buffers (13.2 MiB) from /dev/dma_heap/system`
 and `GPU present on Mali-G52 ... (dma-buf import, dmabuf scanout)`, with `rot 0`
 for DSperate and `rot 270` for TATE. With 3.5.0's launcher, which names
 `system-uncached` regardless, the same binary logs `no usable dmabuf source` and
-draws through the OpenGL ES 2 renderer: Golden Sun: Dark Dawn then went over
-budget on 71 of 1,500 frames once the time spent waiting on the present is
-counted, against none.
+draws through the OpenGL ES 2 renderer: in one pass of Golden Sun: Dark Dawn
+71 of 1,500 frames then went over budget once the present is counted, against 0
+and 1 in two passes with the heap left to DSperate.
 
 v4.6.0 counts the frames the compositor never showed. In Spirit Tracks that is
 92 to 109 of 1,500, replaced by the next frame before a refresh. 3.5.0 does not
@@ -354,7 +354,7 @@ Tracks varies from run to run on the same build (1.2% to 6.0% across these
 sessions). The scene trains on the same attract-mode race that was measured; a
 race played with input has not been measured.
 
-The scene stays for 4.6.0, whose numbers are in the README. For 3.5.0: Measured on 2026-11-20 the same way, alternating
+The scene stays for 4.6.0, whose numbers are in the README. For 3.5.0, measured on 2026-11-20 the same way, alternating
 with the published 3.0.5 (five runs each): 3.5.0 held Mario Kart DS at 0.3%
 over (worst run 7 frames), against 3.0.5's 3.9%, one of whose runs again went
 over in a burst (249 frames).

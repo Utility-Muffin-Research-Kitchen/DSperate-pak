@@ -81,6 +81,9 @@ jobs:
       - name: Package and hash
         run: make dist-pakrat
 
+      - name: Leaf's built-in emulator folder
+        run: make test-leaf-package
+
       - name: Corresponding source (GPLv3)
         run: make dist-source
 
