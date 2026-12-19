@@ -8,35 +8,30 @@ Everything here is measured from the build, not from memory.
 | | |
 | --- | --- |
 | Upstream | `https://github.com/beebono/DSperate.git` |
-| Tag | `v3.5.0` |
-| Commit | `3a2bcd2cca016b2c38f9a11a5159ab9c3d16b883` |
+| Tag | `v4.6.0` |
+| Commit | `6e87946d10732cd6d56b6399bdf4d53029086b42` |
 | Licence | GPL-3.0-or-later (`LICENSE`) |
 | Vulkan headers | `https://github.com/KhronosGroup/Vulkan-Headers.git` `v1.4.321` (`2cd90f9d20df57eac214c148f3aed885372ddcfe`), build-time only, Apache-2.0 OR MIT |
-| Patches | `patches/0001-pak-cache-and-archive-policy.patch`, `patches/0002-save-durability.patch`, `patches/0003-lid-resume-no-fabricated-close.patch`, `patches/0004-deterministic-version.patch` and `patches/0005-dsperate-ra-account-adapter.patch` (sha256-locked; see below) |
+| Patches | `patches/0001-pak-cache-and-archive-policy.patch`, `patches/0002-firmware-override-durability.patch`, `patches/0003-lid-resume-no-fabricated-close.patch`, `patches/0004-deterministic-version.patch`, `patches/0005-dsperate-ra-account-adapter.patch` and `patches/0006-hotkey-layout-stays-per-game.patch` (sha256-locked; see below) |
 
 ## Patches
 
-The five patches are locked by sha256 in `upstream.lock.json`; the build
+The six patches are locked by sha256 in `upstream.lock.json`; the build
 applies them in order and refuses a patch whose hash differs.
 
-Reviewed against [upstream v3.5.0](https://github.com/beebono/DSperate/releases/tag/v3.5.0)
-on 2026-11-20, by rebasing the five patches from v3.0.5 onto v3.5.0 as commits
-(139 upstream commits: v3.0.6, v3.1.0, v3.2.0, v3.3.0, v3.4.0, v3.4.1 and
-v3.5.0). 0002, 0003 and 0004 applied without conflicts; 0001 and 0005 needed a
-hand resolution in the SDL frontend. None changed what it does, and none became
-redundant. One patch grew:
+Reviewed against [upstream v4.6.0](https://github.com/beebono/DSperate/releases/tag/v4.6.0)
+on 2026-12-19, by rebasing the five patches from v3.5.0 onto v4.6.0 as commits
+(238 upstream commits, v4.0.0 to v4.6.0). 0003 and 0004 applied unchanged; 0001
+and 0005 needed a hand resolution, most of 0002 was dropped, and 0006 is new:
 
 | Patch | Decision |
 | --- | --- |
-| 0001 archive/cache policy | Keep and rebase. The usage text and the list of keys the command line may set both conflicted with new upstream entries (`--gba-rom`, `--rumble-pak`, `--no-slot2`, `--clear-cache` now also clearing the Vulkan pipeline cache, and `video.colour`, `video.gpu3d_scale`); both sides were kept. The cache-root, single-entry and unsafe-path policies are still absent upstream. |
-| 0002 save durability | Keep, rebase and extend. v3.5.0 still writes battery saves and states with an unchecked `fclose`, and the firmware override without a checked flush and close. v3.2.0 added a GBA cartridge in slot 2 whose save is written back like the battery save, through `slot2::write_save`: a temporary, checked write and close, and a rename, but no flush or `fsync`. The frontend's write-back now goes through the same `write_file_durable`. |
-| 0003 lid/resume | Keep. Applies unchanged; `src/frontend/sdl/lid.cpp` did not move. v3.4.1's sleep fix (the whole system sleeps until an ARM7 interrupt wakes it) is the DS's own power management, not the host-resume lid pulse this patch stops. |
+| 0001 archive/cache policy | Keep and rebase. v4.2.0 can unpack a zipped game straight into memory (`cart.cache = off`), which does not replace any of it: that is off by default, it falls back to the same on-disk cache when less than 256 MB would be left free, and then upstream still prefers a `.dsperate` directory beside the ROM. The single-entry rule, the unsafe-path check and `--inspect-cart` are still absent upstream. |
+| 0002 firmware override | Shrunk and renamed (it was `0002-save-durability`). v4.0.0 added upstream's own `write_file_atomic` (`src/core/safe_file.h`): a checked write, `fsync`, checked close and rename, and then an `fsync` of the directory, which the patch's helper never had. Battery saves, slot-2 GBA saves, save states and the settings files all use it, and a failed write is also reported on screen, so the patch's helper and its three call sites are gone. `NDS::save_firmware_override` does not use it and still renames without checking the final flush and close; that hunk stays. |
+| 0003 lid/resume | Keep. Applies unchanged: `src/frontend/sdl/lid.cpp` did not move. |
 | 0004 deterministic `--version` | Keep. Applies unchanged; `cmake/version.cmake` did not move. |
-| 0005 Leaf account adapter | Keep and rebase. The account page's status strings are translated since v3.4.0; the rebased page keeps upstream's `tr()` strings and appends the pak's `MANAGED BY LEAF` as before (untranslated, like the rest of the pak's own text). v3.4.1 also takes SIGINT and SIGTERM on one thread, set up first thing in `run()`; the adapter still captures and scrubs the account snapshot before that thread exists. v3.4.1's `DS_CHEEVOS_HOST` sends every request, the login included, to another server unchanged; the wrapper does not set it, so DSperate talks to RetroAchievements directly as before. |
-
-The v3.0.5 review (2026-10-26) resolved 0001 and 0003 by hand, and the v3.0.3
-review (2026-10-10) re-anchored four of the five patches after upstream
-rewrote comments across the whole tree (`46eb3b5`, `95c4a1f`).
+| 0005 Leaf account adapter | Keep and rebase. Two conflicts, both with new upstream lines beside the patch's: the start of `run()` and the list of keys the command line may set. Since v4.4.1 upstream can call `run()` again in the same process (POWER CYCLE, SWAP TO DS / DSi and a game picked from its list). The adapter captures and imports the account once per process, so a second pass neither reads the environment again nor repeats a login: a session that reused its stored token signs in again, and one that had just imported a new account plays on signed out until the next launch. Those rows need `loader.console`, which the pak leaves off. The adapter also takes upstream's new Lite profile (`ui.profile = lite`), which pins achievements off, as the player's own "off". |
+| 0006 hotkey layout | New. v4.6.0 made the layout hotkeys write where the menu's **SAVE TO** row says, which is the shared config unless the player changes it. DSperate TATE's per-game file always sets the layout and wins over the shared one, so TATE would forget a layout picked with the hotkey and plain DSperate would start in it. A key the game's own file already sets now stays in that file; everything else follows upstream. The wrapper seeds TATE's file with the main screen for the same reason. |
 
 `standalone/patches/0001-pak-cache-and-archive-policy.patch` adds the pak's
 archive policy.
@@ -105,6 +100,9 @@ The wrapper passes the managed directory as `--managed-account-dir`
 snapshot before any helper runs and restores it only for the emulator's
 `exec`. It passes a leaked RetroArch pair on by presence only, never by value.
 
+`standalone/patches/0006-hotkey-layout-stays-per-game.patch` changes where one
+setting is stored, and only for a key the game's own file already has.
+
 The cache-root and single-ROM policies default off. Unsafe archive entry
 names are rejected regardless of those flags.
 
@@ -120,31 +118,29 @@ clock from the host clock when the lid opens. With no close there is no open
 either, so on the MLP1 the DS clock still runs behind by the length of a
 suspend, as it did in 3.0.3.
 
-`standalone/patches/0002-save-durability.patch` makes battery-save and
-save-state writes durable. Upstream writes to `<file>.tmp`, closes it without
-checking the result, and renames. A buffered write on a full or read-only card
-can report success from `fwrite` and still never reach the disk, so a save
-reported as successful might not be there. The patch adds a checked helper
-(`write_file_durable`): `fwrite`, `fflush`, `fsync`, `fclose` and `rename` are
-all checked, the temporary is removed on failure, and the previous committed
-file is left untouched. It also checks the firmware-override flush and close,
-and writes a slot-2 GBA cartridge's save back through the same helper. A failed
-battery or GBA save stays dirty, so the next flush retries.
+`standalone/patches/0002-firmware-override-durability.patch` checks the final
+flush and close of the firmware-settings override (`firmware.ovr`) before it
+replaces the previous one. A buffered write on a full or read-only card can
+report success and still never reach the disk, and upstream would then rename
+the short file over the good one. Battery saves, GBA cartridge saves and save
+states had the same gap until v4.0.0; upstream's `write_file_atomic` closes it.
 
-Save loading follows upstream, unchanged since v2.0.0. For a known chip,
-upstream loads the portion that fits and saves the original mismatched file as
-`.bak`; for an unknown chip, a supported save size selects the chip. This is different from
-refusing every short save. The removed guard read into live SRAM before checking
-the count, so it did not actually undo partial reads even in the old patch.
-The checked-write helper covers DS battery saves, GBA cartridge saves and
-save-state files, not upstream's DSi NAND/SD persistence or mismatch-backup
-writes. The pak sets no `paths.gba_games`, so no GBA game is offered unless you
-set one.
+Save loading follows upstream. For a known chip, upstream loads the portion
+that fits and saves the original mismatched file as `.bak`; for an unknown chip,
+a supported save size selects the chip. Since v4.0.0 loading a save state no
+longer rewrites the battery save by itself: the game's next save does, and the
+file it replaces is kept as `.prestate.bak`. A save that cannot be read stops
+the launch instead of starting blank.
 
-Upstream v3.5.0 writes state format 4 and reads only format 4
+v4.1.0 can also use a DraStic `.dsv` or RetroArch `.srm`, found in the saves
+folder or beside the ROM. The wrapper names the battery save with `--save`, and
+upstream then skips that search, so the pak never offers or writes another
+emulator's file.
+
+Upstream v4.6.0 writes state format 4 and reads only format 4
 (`src/core/state/state.h`: `FORMAT_VERSION` 4, `OLDEST_READABLE_VERSION` 4),
-as v3.0.3 and v3.0.5 did, so 3.0.x states load. The chunks grew in ways older
-states still read: v3.1.0 saves the 3D geometry engine's busy timing (an older
+as every 3.x release did. The chunks grew in ways older states still read:
+v3.1.0 saves the 3D geometry engine's busy timing (an older
 state loads as idle) and the bytes an analog patch replaced (an optional chunk).
 States written by DSperate 2.x are format 3, and 3.x refuses them with a message
 instead of loading them. Battery saves are unaffected: the save-chip handling,
@@ -153,10 +149,15 @@ state file names, so old states stay on the card untouched.
 
 ## Toolchain and flags
 
-Built inside the digest-pinned `mlp1-toolchain` image
-(`sha256:66aac16fb8b07e663c9b4d66970f272df195a6eba98dfad8286eabbaa617faf9`)
-with the cross prefix `aarch64-buildroot-linux-gnu` and the target sysroot at
-`/opt/mlp1-toolchain/aarch64-buildroot-linux-gnu/sysroot`.
+Built inside the digest-pinned `xylem-toolchain` image
+(`sha256:060271ce8aa5d90043ed1b753da5c76e459d2fbd28628a4bfa96e0ae7eff40e7`),
+whose GCC 15.2.0, glibc 2.42 and libraries come from the same Buildroot as
+xylem, Leaf's own OS. The cross prefix is `aarch64-buildroot-linux-gnu` and the
+target sysroot `/opt/xylem-toolchain/aarch64-buildroot-linux-gnu/sysroot`. A
+binary built here does not run on the MLP1's stock LoongOS: it needs
+`CXXABI_1.3.15` from libstdc++, and stock's comes from GCC 12.3 and stops at
+1.3.13. DSperate 3.5.0 and older were built with `mlp1-toolchain` and do run
+there.
 
 CMake configuration (see `standalone/build-in-container.sh`):
 
@@ -168,18 +169,17 @@ CMake configuration (see `standalone/build-in-container.sh`):
 | `DSPERATE_HEADLESS` | `OFF` | the measurement harness does not ship |
 | `DSPERATE_CHEEVOS` | `ON` | upstream default; libcurl is `dlopen`ed at runtime, not linked |
 | `DSPERATE_NET` | `ON` | upstream default; vendored ENet and libslirp are linked statically; network sessions default off |
-| `CMAKE_CXX_FLAGS` | `-DSDL_VIDEO_DRIVER_WAYLAND=1` | exposes `SDL_SysWMinfo`'s Wayland fields so the dmabuf tier compiles (see below) |
 | `DSPERATE_WAYLAND` | `ON` | build the Wayland dmabuf tier; the build fails rather than substituting the stub |
 | `DSPERATE_VULKAN` | `ON` | build the Vulkan presenter and the optional GPU 3D raster (see below) |
-| `DSPERATE_VULKAN_INCLUDE` | `/vulkan-include` | the pinned Khronos headers; the image has none, and the build fails if the presenter is not enabled |
-| `DSPERATE_CHEEVOS_VERSION` | `3.5.0` | passed explicitly; a shallow checkout has no tags for upstream's `git describe` fallback |
+| `DSPERATE_VULKAN_INCLUDE` | `/vulkan-include` | the pinned Khronos headers, named outright so a toolchain bump can't change them; the build fails if the presenter is not enabled |
+| `DSPERATE_CHEEVOS_VERSION` | `4.6.0` | passed explicitly; a shallow checkout has no tags for upstream's `git describe` fallback |
 | `DSPERATE_PGO` | `use` | consume the pak's own trained aarch64 profile (see below) |
 | `DSPERATE_PGO_DIR` | `/standalone/pgo/aarch64` | the locked profile; `build-dsperate.sh` verifies its sha256 before the build |
 | `DSPERATE_PGO_STRICT` | `ON` | keeps GCC's missing-profile and coverage-mismatch warnings; the build counts them and fails (see below) |
 
 `SOURCE_DATE_EPOCH` is the pinned commit's committer timestamp
-(`1795137615`). `DSPERATE_LOCK_VERSION=v3.5.0` and
-`DSPERATE_LOCK_COMMIT=3a2bcd2` are exported from the lock so `--version` is
+(`1797192975`). `DSPERATE_LOCK_VERSION=v4.6.0` and
+`DSPERATE_LOCK_COMMIT=6e87946` are exported from the lock so `--version` is
 deterministic.
 
 ### Presenters
@@ -194,7 +194,7 @@ now on or off, and `rga` or `vulkan` in an older config read as on.
 
 - The Vulkan presenter is what runs on the MLP1. Upstream compiles it, and the
   optional GPU 3D raster, only when it finds `vulkan/vulkan.h`, and otherwise
-  builds stubs that decline. The pinned image has no Vulkan headers, so the
+  builds stubs that decline. The
   build fetches the Khronos headers pinned in the lock (`vulkan_headers`, the
   same release PPSSPP 1.20.4 vendors) by commit, mounts them at
   `/vulkan-include`, and fails if the presenter is not enabled. Nothing links
@@ -235,27 +235,24 @@ of 600 over budget; failing after two buffers, it kept the two and stayed on
 the Vulkan present; TATE with no dmabuf fell back to the window surface with
 the picture turned.
 
-The wrapper does pin the dmabuf heap, with `DS_DMA_HEAP=system-uncached`. v3's
-dmabuf sink allocates four panel-sized buffers (five under GPU present) and
-prefers the CMA heap. The MLP1's CMA pool is 16 MB and page cache usually fills
-it, so in real Leaf launches the allocation failed
-(`/dev/dma_heap/cma-uncached: alloc: Cannot allocate memory`) and the picture
-fell back to the window surface, which cost about 2 ms per frame to present.
-Weston accepts buffers from the non-contiguous heap, and with it the present
-step takes about 0.1 ms. Since v3.0.5 a pinned heap that runs out of memory
-falls back to the next heap that imports, so the pin no longer turns an
-exhausted heap into a failed allocation; it still skips the CMA attempt.
+The wrapper names a dmabuf heap, with `DS_DMA_HEAP=system-uncached`, only where
+`/dev/dma_heap/system-uncached` exists. That heap is a vendor kernel's. xylem's
+mainline kernel has `system` and CMA, and a heap named in `DS_DMA_HEAP` is the
+only one DSperate tries, so naming one that is missing fails every allocation
+and drops the picture to the SDL renderer. With none named, DSperate ranks the
+heaps itself: it asks the display controller whether it can scan out plain
+system pages, and takes the `system` heap first where it can. On a vendor kernel
+the name still matters: DSperate would prefer a CMA pool that page cache usually
+fills (on the MLP1's stock kernel, 16 MB for four or five panel-sized buffers).
 
 ## Profile-guided optimisation
 
 The build consumes a PGO profile trained with **this same toolchain** (Buildroot
-GCC 12.3.0) and these same flags, against the patched v3.5.0 source. Upstream
-ships profiles for other GCC versions only (13.3, and 10.5 and 12.4 as
-secondary profiles); CMake's fingerprint check refuses those, and a `.gcda` is
+GCC 15.2.0) and these same flags, against the patched v4.6.0 source. Upstream
+ships profiles for other GCC versions only (15.1.0, for OSperate's image, is
+the nearest); CMake's fingerprint check refuses those, and a `.gcda` is
 bound to the compiler that wrote it, so they cannot be used here. A profile is
-also bound to its source: every upstream bump needs a new one. The fingerprint
-changed from 3.0.5's (`2d22e81d...`) with the same compiler and flags, because
-upstream v3.4.1 took the `-g` flags and the build type's name out of it.
+also bound to its source: every upstream bump needs a new one.
 
 `make pgo-train` (`standalone/pgo-train.sh`) produces it:
 
@@ -264,21 +261,24 @@ upstream v3.4.1 took the `-g` flags and the build type's name out of it.
 - inside the pinned image, `pgo-train-in-container.sh` turns the lock's own
   CMake flags into an instrumented headless build (`-DDSPERATE_PGO=generate`,
   `-DDSPERATE_HEADLESS=ON`), so its `pgo-fingerprint` is the release build's
-  (`b752d035a1de1ab72bffc8f867fe1efcaffd59c7` for this revision). The image is
-  aarch64, so the binary runs natively on an arm64 Docker host;
-- it runs upstream's v3.5.0 scene list with the real BIOS and firmware: five
+  (`2d5b3612aed850a92b53fb7b5d6b66a07e42e61c` for this revision). The image is
+  aarch64, so the binary runs natively on an arm64 Docker host, through the
+  SDK's own loader and libraries: the image's distribution has an older glibc;
+- it runs ten scenes with the real BIOS and firmware. Nine are upstream's: five
   recorded replays (`mlbis sm64 etody dbori meteos`), three boots from frame 0
-  (`gsdd st nsmb`) and, new since v3.2.0, `ghontour`: Guitar Hero: On Tour
-  mid-song from upstream's save state, with the Guitar Grip in slot 2 and the
-  game's display capture read back every VBlank. The pak adds one boot of its
-  own, `mkds` (Mario Kart DS, 2400 frames, see below). It records in the
-  MANIFEST only the scenes that ran. All ten ran for this profile (MANIFEST
-  date 2026-11-20T21:42Z), with the same ROMs and BIOS as the 3.0.5 profile.
-  `ghontour` needs the exact image upstream recorded the state with, since a
-  state refuses another ROM image: the USA dump RetroAchievements lists as
-  `Guitar Hero - On Tour (Control)` (SHA-1 `7b5abe0b...`) loads it, and the run
-  went from the state's frame 1612 to 2812. Upstream's two DSi scenes need DSi
-  dumps and are not trained;
+  (`gsdd st nsmb`) and `ghontour`, Guitar Hero: On Tour mid-song from
+  upstream's save state, with the Guitar Grip in slot 2. The tenth is the pak's
+  own boot, `mkds` (Mario Kart DS, 2400 frames, see below). Since v4.0.0
+  upstream runs five of its scenes a second time through the GPU 3D route
+  (`gpu-gsdd gpu-st gpu-nsmb gpu-sm64 gpu-dbori`), with a raster that draws
+  nothing; the pak does the same, so a player who turns GPU 3D on doesn't run
+  code the compiler took for cold. The MANIFEST records only the scenes that
+  ran. All fifteen runs did for this profile (MANIFEST date 2026-12-19T20:17Z),
+  with the same ROMs and BIOS as the 3.5.0 profile. `ghontour` needs the exact
+  image upstream recorded the state with, since a state refuses another ROM
+  image: the USA dump RetroAchievements lists as `Guitar Hero - On Tour
+  (Control)` (SHA-1 `7b5abe0b...`). Upstream's two DSi scenes need DSi dumps and
+  are not trained;
 - the `.gcda` files, the `MANIFEST`, and a sha256 over the whole directory are
   written to `standalone/pgo/aarch64` and the lock. The build refuses a profile
   whose directory hash does not match the lock, and CMake refuses one whose
@@ -291,14 +291,14 @@ Verification is part of every build. The release build itself runs with
 `-DDSPERATE_PGO_STRICT=ON`, and `build-in-container.sh` counts the warnings the
 same way upstream's `tools/pgo_refresh.sh` does: it fails if any object outside
 the never-trained groups (the SDL frontend and the code only it uses: the
-windowless video library, the menu translations and slot 2's GBA-cart
-compatibility table behind the game picker; rcheevos and the achievement code,
+windowless video library, the menu translations, slot 2's GBA-cart
+compatibility table behind the game picker and the console's output stage behind
+`audio.hw_filter`; the DSi owner-settings sync; rcheevos and the achievement code,
 the standalone tools, miniz, the reference kernels) has no profile, if any
 function's control flow no longer matches its profile, or if no strict warning
-appears at all. The translations and the compatibility table are new in v3.4.0
-and v3.2.0; upstream's own profile has no data for them either. The current
-build reports 57 objects without a profile, all in those groups, and 0
-mismatches.
+appears at all. The output stage and the settings sync are new in v4.0.2 and
+v4.0.3, and upstream's own list names them too. The current build reports 69
+objects without a profile, all in those groups, and 0 mismatches.
 The strict flags are warning switches only; the binary is byte-identical to the non-strict
 build. `make test-pgo` checks, without a build or a device, that the profile
 directory, its MANIFEST and the build flags match the lock. Two clean
@@ -339,7 +339,7 @@ Entries are sorted, every timestamp is `SOURCE_DATE_EPOCH`, owner and group are
 gzip header has no name or timestamp. `make test-archives` builds both twice
 with every input's mtime and the umask changed in between and requires the
 same sha256. `make test-version` extracts the source archive, rebuilds from it
-with no git, and requires the locked binary and `DSperate v3.5.0 (3a2bcd2)`.
+with no git, and requires the locked binary and `DSperate v4.6.0 (6e87946)`.
 
 ## Linkage
 
@@ -353,9 +353,10 @@ libgcc_s.so.1
 libc.so.6
 ```
 
-Every one is provided by the MLP1 in `/lib`; the pak bundles no shared
-libraries. The artefact is AArch64, stripped, carries no RPATH/RUNPATH and its
-highest glibc symbol version is `GLIBC_2.38`, the device's glibc.
+Every one is provided by xylem; the pak bundles no shared libraries. The
+artefact is AArch64, stripped, carries no RPATH/RUNPATH and its highest symbol
+versions are `GLIBC_2.38`, `GLIBCXX_3.4.30` and `CXXABI_1.3.15` (xylem has glibc
+2.42 and GCC 15.2.0's libstdc++).
 
 ## Artifacts
 
@@ -363,39 +364,25 @@ highest glibc symbol version is `GLIBC_2.38`, the device's glibc.
 | --- | --- | --- |
 | Source | upstream at the pinned commit, plus the locked patches | `standalone/notice/notice.c` (this repository) |
 | Licence | GPL-3.0-or-later | MIT |
-| sha256 | `e587bbc1d245e0adb18366e914b392827b0bb29f7c62c4ca4513bc06d47f201f` | `c52bf4d447c5c855dd02dfb24d8eef962a5d3d079c15b3e4438ae2a5df34a160` |
-| Size | 5,320,520 bytes | 14,224 bytes |
+| sha256 | `7828a06fe132d8d14eea8a5a1f7def2c886d93573fc04d9407b76fef1694269b` | `8ddab6d8f5ffdd3a509bb8a11fb4cd332f676f3e6044eff8d70d09f2762a7f76` |
+| Size | 6,746,888 bytes | 14,224 bytes |
 | Reproduced | two clean `FORCE=1` PGO builds agreed byte for byte | `FORCE=1` builds agreed byte for byte |
 
 The notice program is the fullscreen message the wrapper shows when a launch
-cannot proceed. It links only SDL2 and SDL_ttf, both provided by the MLP1, and
+cannot proceed. It links only SDL2 and SDL_ttf, both provided by xylem, and
 resolves the launcher's own font at runtime; the pak bundles neither a library
 nor a font. It is verified with the same AArch64/stripped/glibc/allowlist checks
 as the emulator (see `build/standalone/verify-notice.txt`).
 
 ## The Wayland dmabuf tier is built
 
-The MLP1's own `libSDL2-2.0.so.0` (2.28.5) is built with its Wayland video
-driver, but the toolchain sysroot's SDL2 2.28.5 is a KMSDRM-only build:
-`SDL_config.h` leaves `SDL_VIDEO_DRIVER_WAYLAND` undefined, so `SDL_syswm.h`
-hides `SDL_SysWMinfo`'s Wayland fields and DSperate's dmabuf tier cannot
-compile against those headers.
-
-The build defines `SDL_VIDEO_DRIVER_WAYLAND=1` for this pak only. That exposes
-the header fields; it does not, and cannot, add a Wayland driver to a runtime
-SDL that lacks one. The fields live in SDL's public `SDL_SysWMinfo` union,
-whose reserved space is the same whether or not the macro is set, and the
-binary is dynamically linked to the device's Wayland-capable SDL. The dmabuf
-tier loads `libwayland-client.so.0` with `dlopen` at runtime, so `libwayland`
-is not a link-time dependency.
-
-Independent ABI check (2026-09-16), compiled for AArch64 with the pinned SDK:
-`sizeof(SDL_SysWMinfo) = 72`, `offsetof(info) = 8`, Wayland member size 64,
-`offsetof(info.wl.surface) = 16`, and `offsetof(info.wl.xdg_toplevel) = 48`.
-The public structure size and union offset agree with and without the define.
-A separate full build with the define reproduced the then-pinned v1.15.1 artifact hash.
-This check applies to these pinned SDL 2.28.5 headers and the qualified device
-SDL; changing the SDK or runtime SDL requires checking the ABI again.
+xylem's SDL2 2.32.10 is built with its Wayland video driver, and the toolchain
+sysroot carries the same build, so `SDL_syswm.h` shows `SDL_SysWMinfo`'s Wayland
+fields and DSperate's dmabuf tier compiles with no define of the pak's own. (The
+`mlp1-toolchain` sysroot's SDL was KMSDRM-only, and builds up to 3.5.0 passed
+`-DSDL_VIDEO_DRIVER_WAYLAND=1` to expose them.) The dmabuf tier loads
+`libwayland-client.so.0` with `dlopen` at runtime, so `libwayland` is not a
+link-time dependency.
 
 Evidence in the pinned artifact: `strings` shows `zwp_linux_dmabuf_v1`,
 `zwp_linux_dmabuf_feedback_v1`, `/dev/dma_heap` and `libwayland-client.so.0`,

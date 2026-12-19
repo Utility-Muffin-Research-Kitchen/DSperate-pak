@@ -3,7 +3,7 @@
 <img src="pak/res/icon.png" alt="DSperate pak two-screen mark" width="96">
 
 An optional standalone Nintendo DS emulator for Leaf on the Miniloong Pocket 1
-(MLP1), packaged for Pak Rat.
+(MLP1), packaged for Pak Rat. This version needs xylem, Leaf's own OS.
 
 [DSperate](https://github.com/beebono/DSperate) is created by
 [beebono](https://github.com/beebono). This repository builds and packages their
@@ -23,71 +23,57 @@ clean clone with no sibling checkout.
 
 ## Status
 
-DSperate 3.5.0 updates the source pin to **DSperate v3.5.0** with the same five
-reviewed pak patches. It installs through Pak Rat on Leaf 0.12.0 or newer, over
-3.0.5 or any earlier version, and keeps your saves, states and settings.
+DSperate 4.6.0 updates the source pin to DSperate v4.6.0 (commit `6e87946`)
+with six reviewed pak patches. Patch 0002 shrank: upstream now writes battery
+saves, GBA saves and save states safely itself, so the patch only checks the
+firmware settings file. Patch 0006 is new and keeps a layout you pick in TATE
+out of plain DSperate.
 
-Two clean builds reproduce the profile-guided binary `e587bbc1...`, trained on
-all nine of upstream's v3.5.0 scenes and the Mario Kart DS boot the pak adds.
-`--version` reports `v3.5.0 (3a2bcd2)`.
+This build targets xylem, Leaf's own OS, and `pak.json` now sets
+`min_leaf_version` to `1.0.0`. It runs on xylem only and does not start on the
+MLP1's stock LoongOS, whose C++ library is too old. 4.6.0 is not published in
+Pak Rat: Leaf 1.0 will build DSperate in as its default Nintendo DS emulator,
+and that packaging is done in Leaf, not here. For Leaf 0.14 on LoongOS, the
+published 3.5.0 in Pak Rat stays the version to use.
 
-Checked on an MLP1 on 2026-11-20, on Leaf 0.14.1-beta.1. It installed through
-Pak Rat over 3.0.5 with all 37 DSperate saves, states and settings unchanged,
-and reports `v3.5.0 (3a2bcd2)`. Mario Kart DS loaded a save state made with
-3.0.5 and signed in to RetroAchievements with the account saved in Leaf, and so
-did DSperate TATE, with the picture turned. With the faster picture path forced
-to fail, DSperate still started and ran on its slower fallback. Not re-run for 3.5.0: the controls by hand, fast forward, the
-layout hotkey, suspend and resume, TATE on a TV, the Guitar Grip and a GBA game
-in slot 2.
+Two clean builds reproduce the profile-guided binary `7828a06f...`, trained on
+ten scenes plus upstream's five GPU 3D repeats, with GCC 15.2.0 from the
+digest-pinned `xylem-toolchain` image. `--version` prints `v4.6.0 (6e87946)`.
 
-Measured on the same MLP1 through real Leaf launches, at the normal 60 fps cap,
-over frames 900 to 2400 of each game's boot with no input (frames 1200 to 3000
-for New Super Mario Bros.), alternating with the published 3.0.5. Two passes
-each, and five for Mario Kart DS:
+4.6.0 has not been checked on a device yet.
 
-| Game | 3.0.5 frames over 16.7 ms | 3.5.0 frames over 16.7 ms |
-| --- | --- | --- |
-| New Super Mario Bros. | 0 of 3,600 | 0 of 3,600 |
-| Golden Sun: Dark Dawn | 27 of 3,000 (0.9%) | 5 of 3,000 (0.2%) |
-| The Legend of Zelda: Spirit Tracks | 121 of 3,000 (4.0%) | 0 of 3,000 |
-| Mario Kart DS | 290 of 7,500 (3.9%), 249 of them in one pass | 23 of 7,500 (0.3%) |
+What 4.6.0 changes for you:
 
-Every game ran at full speed on 3.5.0, and audio underruns fell from 144 to 56
-over all the runs.
-
-What 3.5.0 changes for you:
-
-- **Dragon Quest IX's menus and loading no longer stutter.** Opening and closing
-  its equipment menu used to drop frames and crackle.
-- **Bilinear, seam blend and chunky now work.** The MLP1 scales the picture on
-  the GPU, which ignored `linear`, `seam` and `chunky` before. They now look as
-  they do on the CPU scaler.
-- **Colour correction**, off by default: the **COLOUR** menu row gives an
-  original DS's or a DS Lite's screen colours.
-- **The pause menu can be in Simplified Chinese.** Choose it in **MENU
-  LANGUAGE** at the top of the Emulation page.
-- **Guitar Hero: On Tour, Decades, Modern Hits and Band Hero** get the Guitar
-  Grip in slot 2 by themselves. The frets are L1, L2, R2 and R1, so in those
-  games L2 and R2 are frets rather than stylus taps, and down or up on the
-  d-pad strums while you hold a fret.
-- **Circle Pad patches work.** Games with one of shocoman's analog-control
-  cheats read the stick once you turn the cheat on; the cheats are built in.
-  While a patch has the stick, hold Select to move the stylus with it.
-- **GBA games in slot 2.** A DS game with dual-slot extras, such as Pokémon's,
-  can read a GBA game. Set `gba_games` under `[paths]` in your `dsperate.ini` to
-  the folder that holds them; DSperate then asks which one to insert.
-- **GPU 3D** is still off by default. If you turn it on for a game, it can now
-  draw the 3D at two or four times the DS's resolution (**GPU 3D SCALE**), and
-  the first launch with a new setting says it is compiling shaders.
-- **A Rumble Pak sits in slot 2**, because the MLP1's pad can rumble. Games
-  that support the DS Rumble Pak can use it; vibration on the MLP1 has not been
-  checked yet.
-- A `firmware.bin` that isn't a real dump is refused with a message, and
-  DSperate uses its generated firmware instead. Before, it booted and every
-  touch landed in a corner.
-- Save states from 3.0.3 and 3.0.5 keep loading: the state format is the same.
+- Cartridges that save to their own NAND chip now save (WarioWare: D.I.Y. was
+  tested upstream).
+- Tilt accessories work, such as Tony Hawk's Motion's. The MLP1 has no sensor,
+  so set `motion_stick = left` under `[slot2]` to tilt with its stick.
+- Saves and save states are written more safely, and a failed write is shown on
+  screen.
+- Loading a save state no longer overwrites your battery save by itself, and
+  the file it later replaces is kept as `.prestate.bak`.
+- Several games that froze or drew wrongly are fixed (Hotel for Dogs, Luxor:
+  Pharaoh's Challenge, Pet Vet: Down Under).
+- GPU 3D, still off by default, scales in half steps from 1x to 4x.
+- A zipped game can be unpacked into memory with `cache = off` under `[cart]`,
+  when there is room.
+- Names are typed on an on-screen keyboard.
+- Save states from 3.x still load: the state format is the same (4).
 
 Earlier releases:
+
+DSperate 3.5.0 (binary `e587bbc1...`, `--version` `v3.5.0 (3a2bcd2)`, built
+with `mlp1-toolchain`) was checked on an MLP1 on 2026-11-20 on Leaf
+0.14.1-beta.1 and stays the published Pak Rat release for Leaf 0.14 on stock
+LoongOS. It installed over 3.0.5 with all 37 DSperate saves, states and
+settings unchanged, loaded a 3.0.5 save state and signed in to
+RetroAchievements in both DSperate and DSperate TATE, and still ran on its
+slower fallback when the faster picture path was forced to fail. Every measured
+game ran at full speed with audio underruns down from 144 to 56 against 3.0.5;
+the release also fixed Dragon Quest IX menu stutter and added GPU
+bilinear/seam/chunky scaling, colour correction, Simplified Chinese menus,
+Guitar Grip and Rumble Pak support, Circle Pad patches, GBA slot-2 games and
+2x/4x GPU 3D scaling.
 
 DSperate 3.0.3 (binary `62a5f6c7...`, `--version` `v3.0.3 (f5fa35e)`) passed
 MLP1 device qualification on 2026-10-10. It updated
@@ -186,13 +172,13 @@ the public leaf-contracts repository, at the commit and sha256 pinned in
 It then drives the adapter through interrupted token and marker writes at
 every step, a full card, damaged files and a missing account directory.
 
-`make standalone` builds inside the digest-pinned `mlp1-toolchain` image and
-refuses an artifact whose sha256 does not match `standalone/upstream.lock.json`.
-This candidate builds with a profile trained for v3.5.0 with the pak's own
-GCC 12.3.0 toolchain, on upstream's scenes plus a Mario Kart DS boot.
-`make pgo-train` retrains it in the same pinned image from the scene ROMs and
-the real DS BIOS and firmware, which you supply and which never enter the
-repository; see `standalone/PROVENANCE.md`.
+`make standalone` builds inside the digest-pinned `xylem-toolchain` image
+(builds up to 3.5.0 used `mlp1-toolchain`) and refuses an artifact whose sha256
+does not match `standalone/upstream.lock.json`. This build uses a profile
+trained for v4.6.0 with GCC 15.2.0 from that image, on ten scenes plus
+upstream's five GPU 3D repeats. `make pgo-train` retrains it in the same pinned
+image from the scene ROMs and the real DS BIOS and firmware, which you supply
+and which never enter the repository; see `standalone/PROVENANCE.md`.
 
 Both archives are written inside the same pinned image with sorted entries,
 `SOURCE_DATE_EPOCH` timestamps, owner 0 and fixed modes, so anyone rebuilding
@@ -400,33 +386,48 @@ the Nintendo DS core picker like DSperate, per system or per game.
 ## Display
 
 Leaf runs under Weston on the MLP1. The wrapper starts DSperate as a single
-fullscreen Wayland window and leaves the panel transform to Weston. DSperate
-turns its own picture only for TATE, a quarter turn (`DS_ROTATE=270`) that puts
-the top of the picture at the left edge of the screen. Correct orientation and
-input coordinates are demonstrated on hardware during qualification.
+fullscreen Wayland window and leaves the panel transform to Weston. On xylem,
+when the launcher names no display, the wrapper defaults to Wayland display
+`wayland-1` in `/run/xylem/xdg`, and names a dma-buf heap only when the kernel
+has `system-uncached`, which xylem's does not. DSperate turns its own picture
+only for TATE, a quarter turn (`DS_ROTATE=270`) that puts the top of the
+picture at the left edge of the screen. Correct orientation and input
+coordinates are demonstrated on hardware during qualification.
 
 ## Known limits
 
-- MLP1 only.
+- MLP1 on xylem only (`min_leaf_version` `1.0.0`). This build does not start on
+  the MLP1's stock LoongOS, whose C++ library is too old. For Leaf 0.14 on
+  LoongOS, the published 3.5.0 in Pak Rat stays the version to use. 4.6.0 is
+  not published in Pak Rat; Leaf 1.0 will build DSperate in as its default
+  Nintendo DS emulator, and that packaging is done in Leaf, not here.
 - `.nds` and `.zip` content. `.7z` is not playable; it is refused with an
   on-screen explanation rather than a log-only rejection.
+- DSperate 4.1 and newer can use a DraStic `.dsv` or RetroArch `.srm` it finds,
+  but this pak names its own save file, so it never picks up another emulator's
+  save.
 - The v2.0.0 binary passed Wayland dmabuf, orientation, controls, save and
   state faults, suspend/resume and sustained performance on the titles tested.
   Local Pak Rat lifecycle, picker persistence and stylus input checks also pass.
   These results cover the tested titles and input paths, not every DS game.
 - The ZIP cache is pinned under your userdata and bounded (1 GiB total, 512 MiB
   per game). Upstream builds without these flags still prefer a cache beside
-  the ROM; this pak always passes them.
+  the ROM; this pak always passes them. You can also unpack a zipped game into
+  memory with `cache = off` under `[cart]`, when there is room.
 - Required data paths containing INI comment delimiters (`#` or `;`) are
   refused. ROM filenames may contain those characters. A config-write or
   archive failure stops launch and is shown on screen as well as logged.
+- **CLEAR THIS GAME'S SETTINGS** in the pause menu also clears what the wrapper
+  keeps in that game's file. In TATE, the controls stop being turned until you
+  start the game again, which puts everything back.
 - Existing global configs are preserved on updates. Versioned migration handles
   the defaults this package has changed since its first test builds; it does not
   guess at values you set yourself.
 - No bundled games, BIOS or firmware.
 - DSperate TATE on a TV needs Leaf 0.14 or newer for its controls to stay as
-  you set them. On Leaf 0.12 and 0.13 it turns them on a TV too, as it does on
-  the MLP1's screen. See [TATE](#tate).
+  you set them (this 4.6.0 build requires Leaf 1.0.0; on Leaf 0.12 and 0.13
+  with earlier LoongOS releases, TATE turns them on a TV too). See
+  [TATE](#tate).
 
 ## Artwork
 
