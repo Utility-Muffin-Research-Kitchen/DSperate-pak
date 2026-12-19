@@ -57,7 +57,7 @@ jobs:
         run: |
           # The whole point of this repository is that someone can clone it and
           # build. A '../' in the build system means they cannot.
-          if grep -REn '\.\./(Cores-spruce|Leaf|Jawaka|Catastrophe|umrk-workspace|mlp1-toolchain|Fun-Drastic)' \
+          if grep -REn '\.\./(Cores-spruce|Leaf|Jawaka|Catastrophe|umrk-workspace|mlp1-toolchain|xylem-toolchain|Fun-Drastic)' \
                Makefile standalone scripts tests .github 2>/dev/null; then
             echo "build system references a sibling checkout" >&2
             exit 1

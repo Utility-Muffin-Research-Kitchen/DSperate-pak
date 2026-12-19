@@ -93,7 +93,8 @@ package-mlp1: standalone
 	@for notice in src/core/bios/LICENSE.freebios src/core/cart/miniz/LICENSE \
 		src/cheevos/rcheevos/LICENSE src/net/enet/LICENSE src/net/slirp/LICENSE \
 		src/net/slirp/COPYRIGHT src/core/io/dsi_font/LICENSE-NotoSans-OFL-1.1.txt \
-		src/core/io/dsi_font/LICENSE-WenQuanYi-MicroHei.txt; do \
+		src/core/io/dsi_font/LICENSE-WenQuanYi-MicroHei.txt \
+		src/core/dsp/teakra/LICENSE src/core/dsp/faad2/AUTHORS src/core/dsp/faad2/COPYING; do \
 		printf '\n=== %s ===\n\n' "$$notice"; \
 		cat "$(BUILD)/dsperate-src/$$notice" || exit 1; \
 	 done > "$(PACKAGE)/LICENSE-THIRD-PARTY.txt"
@@ -194,7 +195,7 @@ test-validate-pak: | $(CONTRACT_DIR)
 
 # The real executable, run in the pinned AArch64 image through the SDK loader.
 test-archive-cli: standalone
-	@$(IN_IMAGE) sh -c 'sysroot=/opt/mlp1-toolchain/aarch64-buildroot-linux-gnu/sysroot; \
+	@$(IN_IMAGE) sh -c 'sysroot=/opt/xylem-toolchain/aarch64-buildroot-linux-gnu/sysroot; \
 		python3 "$(REPO_ROOT)/tests/test-archive-cli.py" "$$sysroot/lib/ld-linux-aarch64.so.1" \
 		--library-path "$$sysroot/lib:$$sysroot/usr/lib" "$(BUILD)/standalone/dsperate"'
 

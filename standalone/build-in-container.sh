@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside the pinned MLP1 toolchain image; started by build-dsperate.sh,
+# Runs inside the pinned xylem-toolchain image; started by build-dsperate.sh,
 # which has already checked the source against upstream.lock.json.
 #
 #   /src         DSperate at the pinned commit, unmodified
@@ -14,7 +14,7 @@ export SOURCE_DATE_EPOCH
 # the stamp is the same from a git checkout and a corresponding-source archive.
 export DSPERATE_LOCK_VERSION="${DSPERATE_LOCK_VERSION:?}"
 export DSPERATE_LOCK_COMMIT="${DSPERATE_LOCK_COMMIT:?}"
-export PATH="/opt/mlp1-toolchain/bin:$PATH"
+export PATH="/opt/xylem-toolchain/bin:$PATH"
 
 BUILD=/work/build
 JOBS="$(nproc)"
@@ -26,23 +26,18 @@ if [ -d "$BUILD" ]; then
 fi
 
 log "configuring (SDL frontend, AArch64 JIT + NEON, Wayland dmabuf tier)"
-# The toolchain sysroot's SDL2 2.28.5 is built without its Wayland video driver,
-# so its SDL_config.h leaves SDL_VIDEO_DRIVER_WAYLAND undefined and SDL_syswm.h
-# hides SDL_SysWMinfo's Wayland fields. DSperate's Wayland dmabuf tier needs
-# those fields, and the public union reserves their space regardless, so define
-# the macro this build's way: the compile-time header then matches the device's
-# Wayland-capable SDL, which the binary is dynamically linked to. This only
-# exposes the header fields; it cannot add a Wayland driver to a runtime SDL
-# that lacks one. See standalone/PROVENANCE.md.
+# The sysroot's SDL2 2.32.10 is xylem's own, built with its Wayland video
+# driver, so SDL_syswm.h shows the SDL_SysWMinfo fields DSperate's Wayland
+# dmabuf tier needs without any define from here.
 #
 # Vulkan: upstream builds its Vulkan presenter and GPU 3D raster only when it
-# finds vulkan/vulkan.h, and this image has none, so the lock's pinned Khronos
-# headers are mounted at /vulkan-include and named outright. Nothing links
+# finds vulkan/vulkan.h. The lock's pinned Khronos headers are mounted at
+# /vulkan-include and named outright, so a toolchain bump can't change them and
+# the corresponding-source archive carries the ones used. Nothing links
 # libvulkan; the binary dlopens the device's loader.
 cmake -S /src -B "$BUILD" -G Ninja \
-  -DCMAKE_TOOLCHAIN_FILE=/standalone/mlp1-toolchain.cmake \
+  -DCMAKE_TOOLCHAIN_FILE=/standalone/xylem-toolchain.cmake \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -DCMAKE_CXX_FLAGS=-DSDL_VIDEO_DRIVER_WAYLAND=1 \
   -DDSPERATE_TESTS=OFF \
   -DDSPERATE_HEADLESS=OFF \
   -DDSPERATE_CHEEVOS=ON \
@@ -93,15 +88,17 @@ cmake --build "$BUILD" --target dsperate -j"$JOBS" >/work/build.log 2>&1 || {
 # does not match" warnings in the log instead of silencing them. Whole groups
 # are never trained, because a headless training run never executes them: the
 # SDL frontend and the libraries only it uses (the windowless video library,
-# the menu translations, and slot 2's GBA-cart compatibility table behind the
-# game picker), the achievement code, the standalone tools, miniz's inflate and
-# the reference kernels. Upstream's own profile has none of these either.
+# the menu translations, slot 2's GBA-cart compatibility table behind the game
+# picker, and the console's output stage behind audio.hw_filter), the DSi
+# owner-settings sync that runs once a boot, the achievement code, the
+# standalone tools, miniz's inflate and the reference kernels. Upstream's own
+# list (tools/pgo_refresh.sh) is the same.
 # Anything outside those groups without a profile is a
 # scene that stopped running, and a control-flow mismatch is a function that
 # changed since the profile was made. Either one means the shipped binary is
 # not the profile-guided build the lock describes, so the build fails. This is
 # the same count upstream's tools/pgo_refresh.sh prints after a refresh.
-PGO_UNTRAINED='src/frontend/sdl/|src/frontend/video/|src/frontend/i18n/|src/core/slot2/compat\.cpp|rcheevos|cheevos|tools#|miniz|kernels_ref'
+PGO_UNTRAINED='src/frontend/sdl/|src/frontend/video/|src/frontend/i18n/|src/core/slot2/compat\.cpp|src/core/spu/output_filter\.cpp|src/core/io/dsi_user_sync\.cpp|rcheevos|cheevos|tools#|miniz|kernels_ref'
 pgo_missing="$(grep -c 'data file not found' /work/build.log || true)"
 pgo_unexpected="$(grep 'data file not found' /work/build.log | grep -cEv "$PGO_UNTRAINED" || true)"
 pgo_mismatch="$(grep -c 'control flow of function' /work/build.log || true)"
@@ -148,7 +145,7 @@ bash /standalone/verify-binary.sh "/out/$ARTIFACT" /standalone/device-libs.txt "
 [ -f /standalone/notice/notice.c ] || { echo "build-in-container: notice source missing" >&2; exit 1; }
 log "compiling the notice program"
 # shellcheck disable=SC2086
-"$CROSS-gcc" -O2 -std=c11 -Wall -Wextra -Werror -DSDL_VIDEO_DRIVER_WAYLAND=1 \
+"$CROSS-gcc" -O2 -std=c11 -Wall -Wextra -Werror \
   $(pkg-config --cflags sdl2 SDL2_ttf) -o /out/notice-raw /standalone/notice/notice.c \
   $(pkg-config --libs sdl2 SDL2_ttf) >/work/notice-build.log 2>&1 || {
   echo "build-in-container: notice build failed:" >&2

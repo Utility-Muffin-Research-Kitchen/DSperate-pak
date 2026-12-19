@@ -17,7 +17,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="${1:?usage: test-version.sh BUILD_DIR IMAGE_REF}"
 IMAGE_REF="${2:?usage: test-version.sh BUILD_DIR IMAGE_REF}"
 ARCHIVE="$BUILD/dist/dsperate-corresponding-source.tar.gz"
-SYSROOT=/opt/mlp1-toolchain/aarch64-buildroot-linux-gnu/sysroot
+SYSROOT=/opt/xylem-toolchain/aarch64-buildroot-linux-gnu/sysroot
 SCRATCH="$BUILD/test-version"
 
 fail() { echo "test-version: FAIL $*" >&2; exit 1; }
