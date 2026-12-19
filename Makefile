@@ -8,6 +8,7 @@
 #   make standalone     build the pinned DSperate binary (long; cached)
 #   make pgo-train      retrain the PGO profile (DS_ROMS=... DS_BIOS=...)
 #   make package-mlp1   assemble build/package/DSperate.pak
+#   make package-leaf   assemble output/xylem/dsperate for Leaf 1.0
 #   make dist-pakrat    zip it into build/dist/DSperate.mlp1.pak.zip
 #   make dist-source    GPL corresponding-source archive for the shipped binary
 #   make validate       check pak.json against the content-pak contract
@@ -19,16 +20,19 @@
 #   make test-ra-account  replay the pinned account fixtures, bridge fault tests
 #   make test-validate-pak  the validator's ra-account-v1 record rule
 #   make test-archive-cli  run the archive CLI checks against the built binary
+#   make test-leaf-package  check output/xylem/dsperate against the Leaf 1.0 layout
 #   make test-version   --version from the git build and from the source tar
 #   make test-archives  build both archives twice and compare their bytes
 #   make check          validate + tests + package + validate the packaged tree
 #   make clean          remove build/ outputs (keeps the cached source and build)
-#   make distclean      remove build/ entirely, including the source clone
+#   make distclean      remove build/ and output/ entirely, including the source clone
 
 SHELL := /bin/bash
 REPO_ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 BUILD ?= $(REPO_ROOT)/build
 PACKAGE := $(BUILD)/package/DSperate.pak
+LEAF_PACKAGE := $(REPO_ROOT)/output/xylem/dsperate
+THIRD_PARTY_LICENSE := $(BUILD)/package/LICENSE-THIRD-PARTY.txt
 DIST := $(BUILD)/dist
 ARTIFACT := $(DIST)/DSperate.mlp1.pak.zip
 
@@ -54,12 +58,12 @@ IN_IMAGE = docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
 	-v "$(REPO_ROOT)":"$(REPO_ROOT)":ro -v "$(BUILD)":"$(BUILD)" -w "$(REPO_ROOT)" \
 	"$(IMAGE_REF)"
 
-.PHONY: all standalone verify-standalone pgo-train package-mlp1 dist-pakrat dist-source validate test-wrapper test-profile test-pgo test-lock test-docs test-ra-account test-validate-pak test-archive-cli test-version test-archives check clean distclean help
+.PHONY: all standalone verify-standalone pgo-train package-mlp1 package-leaf dist-pakrat dist-source validate test-wrapper test-profile test-pgo test-lock test-docs test-ra-account test-validate-pak test-archive-cli test-leaf-package test-version test-archives check clean distclean help
 
 all: dist-pakrat
 
 help:
-	@sed -n '1,26p' $(lastword $(MAKEFILE_LIST))
+	@sed -n '1,28p' $(lastword $(MAKEFILE_LIST))
 
 standalone:
 	@"$(REPO_ROOT)/standalone/build-dsperate.sh"
@@ -72,10 +76,26 @@ verify-standalone:
 pgo-train:
 	@"$(REPO_ROOT)/standalone/pgo-train.sh"
 
+# Shared third-party licence text for both package-mlp1 and package-leaf.
+$(THIRD_PARTY_LICENSE): standalone
+	@mkdir -p "$(dir $@)"
+	@for notice in src/core/bios/LICENSE.freebios src/core/cart/miniz/LICENSE \
+		src/cheevos/rcheevos/LICENSE src/net/enet/LICENSE src/net/slirp/LICENSE \
+		src/net/slirp/COPYRIGHT src/core/io/dsi_font/LICENSE-NotoSans-OFL-1.1.txt \
+		src/core/io/dsi_font/LICENSE-WenQuanYi-MicroHei.txt \
+		src/core/dsp/teakra/LICENSE src/core/dsp/faad2/AUTHORS src/core/dsp/faad2/COPYING; do \
+		printf '\n=== %s ===\n\n' "$$notice"; \
+		cat "$(BUILD)/dsperate-src/$$notice" || exit 1; \
+	 done > "$@.tmp"
+	@printf '\n=== %s ===\n\n' "Khronos Vulkan-Headers (build-time headers)" >> "$@.tmp"
+	@cat "$(BUILD)/vulkan-headers/LICENSE.md" >> "$@.tmp"
+	@chmod 644 "$@.tmp"
+	@mv -f "$@.tmp" "$@"
+
 # A pure content pak carrying a standalone executable. The manifest declares
 # the wrapper as its `type: "path"` core; the compiled binary, its first-run
 # defaults and the licence notice ship beside it. No launch.sh, no Apps entry.
-package-mlp1: standalone
+package-mlp1: standalone $(THIRD_PARTY_LICENSE)
 	@rm -rf "$(PACKAGE)"
 	@mkdir -p "$(PACKAGE)/scripts" "$(PACKAGE)/bin" "$(PACKAGE)/defaults" "$(PACKAGE)/art" "$(PACKAGE)/res"
 	@cp "$(REPO_ROOT)/pak/pak.json" "$(PACKAGE)/pak.json"
@@ -90,18 +110,31 @@ package-mlp1: standalone
 	@chmod 755 "$(PACKAGE)/scripts/run.sh" "$(PACKAGE)/bin/dsperate" "$(PACKAGE)/bin/dsperate-notice"
 	@cp "$(REPO_ROOT)/LICENSES/DSPERATE-LICENSE.txt" "$(PACKAGE)/LICENSE-DSPERATE.txt"
 	@cp "$(REPO_ROOT)/LICENSES/REPO-LICENSE.txt" "$(PACKAGE)/LICENSE-REPO.txt"
-	@for notice in src/core/bios/LICENSE.freebios src/core/cart/miniz/LICENSE \
-		src/cheevos/rcheevos/LICENSE src/net/enet/LICENSE src/net/slirp/LICENSE \
-		src/net/slirp/COPYRIGHT src/core/io/dsi_font/LICENSE-NotoSans-OFL-1.1.txt \
-		src/core/io/dsi_font/LICENSE-WenQuanYi-MicroHei.txt \
-		src/core/dsp/teakra/LICENSE src/core/dsp/faad2/AUTHORS src/core/dsp/faad2/COPYING; do \
-		printf '\n=== %s ===\n\n' "$$notice"; \
-		cat "$(BUILD)/dsperate-src/$$notice" || exit 1; \
-	 done > "$(PACKAGE)/LICENSE-THIRD-PARTY.txt"
-	@printf '\n=== %s ===\n\n' "Khronos Vulkan-Headers (build-time headers)" >> "$(PACKAGE)/LICENSE-THIRD-PARTY.txt"
-	@cat "$(BUILD)/vulkan-headers/LICENSE.md" >> "$(PACKAGE)/LICENSE-THIRD-PARTY.txt"
+	@cp "$(THIRD_PARTY_LICENSE)" "$(PACKAGE)/LICENSE-THIRD-PARTY.txt"
 	@echo "packaged $(PACKAGE)"
 	@echo "note: no launch.sh -- this is a pure content pak and is not listed in Apps."
+
+# Built-in Leaf 1.0 emulator folder for xylem boards (mlp1, rgdsplus). Leaf
+# copies this folder unchanged to .system/leaf/platforms/<board>/emulators/dsperate/.
+package-leaf: standalone $(THIRD_PARTY_LICENSE)
+	@rm -rf "$(LEAF_PACKAGE)"
+	@mkdir -p "$(LEAF_PACKAGE)/bin" "$(LEAF_PACKAGE)/defaults"
+	@cp "$(REPO_ROOT)/pak/scripts/run.sh" "$(LEAF_PACKAGE)/launch.sh"
+	@cp "$(REPO_ROOT)/pak/ra-account-v1" "$(LEAF_PACKAGE)/ra-account-v1"
+	@cp "$(BUILD)/standalone/dsperate" "$(LEAF_PACKAGE)/bin/dsperate"
+	@cp "$(BUILD)/standalone/dsperate-notice" "$(LEAF_PACKAGE)/bin/dsperate-notice"
+	@cp "$(REPO_ROOT)/pak/defaults/dsperate.ini" "$(LEAF_PACKAGE)/defaults/dsperate.ini"
+	@cp "$(REPO_ROOT)/pak/defaults/config.version" "$(LEAF_PACKAGE)/defaults/config.version"
+	@cp "$(REPO_ROOT)/LICENSES/DSPERATE-LICENSE.txt" "$(LEAF_PACKAGE)/LICENSE-DSPERATE.txt"
+	@cp "$(REPO_ROOT)/LICENSES/REPO-LICENSE.txt" "$(LEAF_PACKAGE)/LICENSE-REPO.txt"
+	@cp "$(THIRD_PARTY_LICENSE)" "$(LEAF_PACKAGE)/LICENSE-THIRD-PARTY.txt"
+	@chmod 755 "$(LEAF_PACKAGE)" "$(LEAF_PACKAGE)/bin" "$(LEAF_PACKAGE)/defaults" \
+		"$(LEAF_PACKAGE)/launch.sh" "$(LEAF_PACKAGE)/bin/dsperate" "$(LEAF_PACKAGE)/bin/dsperate-notice"
+	@chmod 644 "$(LEAF_PACKAGE)/ra-account-v1" \
+		"$(LEAF_PACKAGE)/defaults/dsperate.ini" "$(LEAF_PACKAGE)/defaults/config.version" \
+		"$(LEAF_PACKAGE)/LICENSE-DSPERATE.txt" "$(LEAF_PACKAGE)/LICENSE-REPO.txt" \
+		"$(LEAF_PACKAGE)/LICENSE-THIRD-PARTY.txt"
+	@echo "packaged $(LEAF_PACKAGE)"
 
 # Byte-deterministic: sorted entries, SOURCE_DATE_EPOCH mtimes, fixed modes, no
 # extra fields. See scripts/make-archive.py; `make test-archives` proves it.
@@ -199,6 +232,9 @@ test-archive-cli: standalone
 		python3 "$(REPO_ROOT)/tests/test-archive-cli.py" "$$sysroot/lib/ld-linux-aarch64.so.1" \
 		--library-path "$$sysroot/lib:$$sysroot/usr/lib" "$(BUILD)/standalone/dsperate"'
 
+test-leaf-package: package-leaf
+	@sh "$(REPO_ROOT)/tests/test-leaf-package.sh" "$(LEAF_PACKAGE)"
+
 # --version from the git-checkout build, then a rebuild from the extracted
 # corresponding-source archive, which must reproduce the locked binary too.
 test-version: standalone dist-source
@@ -207,7 +243,7 @@ test-version: standalone dist-source
 test-archives: package-mlp1
 	@bash "$(REPO_ROOT)/tests/test-archives.sh" "$(BUILD)"
 
-check: validate test-wrapper test-profile test-pgo test-lock test-docs test-ra-account test-validate-pak package-mlp1 test-archive-cli
+check: validate test-wrapper test-profile test-pgo test-lock test-docs test-ra-account test-validate-pak package-mlp1 test-leaf-package test-archive-cli
 	@python3 "$(REPO_ROOT)/scripts/validate-pak.py" \
 		--contract "$(CONTRACT_DIR)" --pak "$(PACKAGE)" --packaged
 
@@ -215,4 +251,4 @@ clean:
 	@rm -rf "$(BUILD)/package" "$(BUILD)/dist" "$(BUILD)/contract"
 
 distclean:
-	@rm -rf "$(BUILD)"
+	@rm -rf "$(BUILD)" "$(REPO_ROOT)/output"

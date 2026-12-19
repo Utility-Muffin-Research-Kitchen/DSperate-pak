@@ -152,6 +152,7 @@ make pgo-train      # retrain the PGO profile after a source bump (DS_ROMS=... D
 make test-wrapper   # check the launch wrapper without building
 make validate       # check pak.json against the content-pak contract
 make check          # validate, run the host tests, package, validate the package
+make package-leaf   # output/xylem/dsperate/ for Leaf 1.0 (mlp1 and rgdsplus)
 make dist-pakrat    # build/dist/DSperate.mlp1.pak.zip
 make dist-source    # GPL corresponding source for the shipped binary
 make test-version   # --version from the git build and a rebuild from the source archive
@@ -164,6 +165,14 @@ patches agree), `test-docs` (this README and `PROVENANCE.md` quote the locked
 build), `test-ra-account` (the account adapter, below), `test-validate-pak`
 (the capability record rule) and `test-archive-cli` (the archive checks
 against the real binary, in the pinned AArch64 image).
+
+`make package-leaf` writes `output/xylem/dsperate/`, the built-in emulator
+folder that Leaf 1.0 copies unchanged to
+`.system/leaf/platforms/<board>/emulators/dsperate/` for both `mlp1` and
+`rgdsplus`. You get the same launch wrapper (named `launch.sh`), binaries,
+defaults, account capability file and licences as the store package, without
+`pak.json`, art or an icon. Run `make test-leaf-package` (also part of
+`make check`) to verify the layout, modes, binary hashes and contents.
 
 `make test-ra-account` needs only a host C++ compiler. It takes the adapter's
 files out of patch 0005 and replays the `standalone-ra-account-v1` fixtures from

@@ -1,8 +1,9 @@
 #!/bin/sh
-# DSperate launch wrapper for Leaf on MLP1.
+# DSperate launch wrapper for Leaf.
 #
-# This is the `type: "path"` core target declared in pak.json
-# (`scripts/run.sh`). Leaf/Jawaka execs it with one absolute content path:
+# In the content pak this is `scripts/run.sh` (the `type: "path"` core target
+# declared in pak.json); in Leaf's own copy it is `launch.sh` at the package
+# root. Leaf/Jawaka execs it with one absolute content path:
 #
 #     run.sh /path/to/game.nds
 #
@@ -58,7 +59,12 @@ restore_ra_account_snapshot() {
 }
 
 # Resolved only now: dirname is a helper process too.
-ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+if [ -f "$SCRIPT_DIR/bin/dsperate" ]; then
+    ROOT_DIR="$SCRIPT_DIR"
+else
+    ROOT_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+fi
 
 # --- runtime environment -----------------------------------------------------
 # Source the launcher's exported environment when it is present, without
