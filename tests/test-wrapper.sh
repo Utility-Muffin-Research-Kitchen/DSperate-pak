@@ -52,6 +52,7 @@ for a in "$@"; do
 done
 : >"$DS_FAKE_OUT"
 for a in "$@"; do printf '%s\n' "$a" >>"$DS_FAKE_OUT"; done
+printf '%s\n' "$0" >"$DS_FAKE_OUT.bin"
 printf '%s\n' "$XDG_CONFIG_HOME" >"$DS_FAKE_OUT.xdg"
 : >"$DS_FAKE_OUT.env"
 for v in UMRK_RA_ACCOUNT_VERSION UMRK_RA_ACCOUNT_STATE UMRK_RA_ACCOUNT_USERNAME \
@@ -60,35 +61,46 @@ for v in UMRK_RA_ACCOUNT_VERSION UMRK_RA_ACCOUNT_STATE UMRK_RA_ACCOUNT_USERNAME 
     eval "set_=\${$v+1} val_=\${$v-}"
     if [ -n "$set_" ]; then printf '%s=[%s]\n' "$v" "$val_" >>"$DS_FAKE_OUT.env"; fi
 done
-printf '%s\n' "$SDL_VIDEODRIVER" "${DS_ROTATE-unset}" "heap=${DS_DMA_HEAP-unset}" >"$DS_FAKE_OUT.video"
+printf '%s\n' "$SDL_VIDEODRIVER" "${DS_ROTATE-unset}" "heap=${DS_DMA_HEAP-unset}" \
+    "display=${WAYLAND_DISPLAY-unset}" "runtime=${XDG_RUNTIME_DIR-unset}" \
+    "audio_sdl=${DS_AUDIO_SDL-unset}" >"$DS_FAKE_OUT.video"
 FAKE
 cat >"$PAK/bin/dsperate-notice" <<'FAKE'
 #!/bin/sh
 [ -n "${DS_NOTICE_OUT:-}" ] || exit 0
 : >"$DS_NOTICE_OUT"
 for a in "$@"; do printf '%s\n' "$a" >>"$DS_NOTICE_OUT"; done
+printf '%s\n' "display=$WAYLAND_DISPLAY" "runtime=$XDG_RUNTIME_DIR" >"$DS_NOTICE_OUT.video"
 exit 0
 FAKE
 chmod 755 "$PAK/scripts/run.sh" "$PAK/bin/dsperate" "$PAK/bin/dsperate-notice"
 
+# /dev/dma_heap as xylem's kernel and a vendor kernel have it.
+mkdir -p "$TMP/heaps-xylem" "$TMP/heaps-vendor"
+: >"$TMP/heaps-xylem/system"
+: >"$TMP/heaps-vendor/system-uncached"
 mkdir -p "$SD/Roms/NDS/Some Folder" "$SD/Saves" "$SD/States" "$SD/BIOS/NDS" "$TMP/run"
 ROM="$SD/Roms/NDS/Some Folder/Game (USA).nds"
 : >"$ROM"
 
 run_wrapper() {
+    _plat="${TEST_PLATFORM:-mlp1}"
+    _udata="${TEST_USERDATA:-$SD/.userdata/$_plat}"
     DS_FAKE_OUT="$OUT" \
-    PLATFORM=mlp1 \
+    PLATFORM="$_plat" \
     SDCARD_PATH="${TEST_PRIMARY:-$SD}" \
-    USERDATA_PATH="$SD/.userdata/mlp1" \
-    LOGS_PATH="$SD/.userdata/mlp1/logs" \
+    USERDATA_PATH="$_udata" \
+    LOGS_PATH="$_udata/logs" \
     ROMS_PATH="${TEST_SOURCE:-$SD}/Roms" \
     ROMS_PATHS="${TEST_ROOTS:-$SD/Roms:$TMP/secondary/Roms}" \
     SAVES_PATH="${TEST_SOURCE:-$SD}/Saves" \
     STATES_PATH="${TEST_SOURCE:-$SD}/States" \
     BIOS_PATH="$SD/BIOS" \
     UMRK_RUNTIME_PATH="$TMP/run" \
-    XDG_RUNTIME_DIR="$TMP/run" \
-    sh "$PAK/scripts/run.sh" "$@"
+    XDG_RUNTIME_DIR="${TEST_XDG_RUNTIME-$TMP/run}" \
+    WAYLAND_DISPLAY="${TEST_WAYLAND-}" \
+    DS_DMA_HEAP_DIR="${TEST_HEAPS:-$TMP/heaps-xylem}" \
+    sh "${TEST_SCRIPT:-$PAK/scripts/run.sh}" "$@"
 }
 
 # --- argument contract -------------------------------------------------------
@@ -159,7 +171,19 @@ check_contains "$SD/.userdata/mlp1/dsperate/dsperate.ini" "stick_deadzone = 1200
 ( SDL_VIDEODRIVER=kmsdrm DS_ROTATE=90 DS_DMA_HEAP=cma-uncached run_wrapper "$ROM" )
 check_contains "$OUT.video" "wayland" "forces Weston backend"
 check_contains "$OUT.video" "unset" "clears rotation"
-check_contains "$OUT.video" "heap=system-uncached" "pins the non-contiguous dmabuf heap"
+check_line "$OUT.video" "heap=unset" "names no dmabuf heap the kernel does not have"
+( TEST_HEAPS="$TMP/heaps-vendor" run_wrapper "$ROM" )
+check_line "$OUT.video" "heap=system-uncached" "names the non-contiguous heap where it exists"
+
+check_line "$OUT.video" "audio_sdl=1" "keeps SDL's audio device, which buffers through PulseAudio"
+
+# The session socket: xylem's by default, the launcher's when it names one.
+( TEST_XDG_RUNTIME= run_wrapper "$ROM" )
+check_line "$OUT.video" "display=wayland-1" "defaults to xylem's Wayland display"
+check_line "$OUT.video" "runtime=/run/xylem/xdg" "defaults to xylem's runtime directory"
+( TEST_WAYLAND=wayland-7 run_wrapper "$ROM" )
+check_line "$OUT.video" "display=wayland-7" "keeps the launcher's Wayland display"
+check_line "$OUT.video" "runtime=$TMP/run" "keeps the launcher's runtime directory"
 
 # --- optional BIOS -----------------------------------------------------------
 : >"$SD/BIOS/NDS/nds_bios_arm9.bin"
@@ -330,11 +354,13 @@ TATE_INI="$TATE_XDG/dsperate/games/Game (USA).ini"
 check_line "$TATE_INI" "states = $SD/States/DSperate/$KEY1" "TATE shares the states path"
 check_line "$TATE_INI" "cache = $SD/.userdata/mlp1/dsperate/cache/$KEY1" "TATE shares the cache"
 [ "$(sed -n 2p "$OUT.video")" = 270 ] && pass || fail "TATE turns the picture a quarter"
-check_contains "$OUT.video" "heap=system-uncached" "TATE keeps the dmabuf heap pin"
+check_line "$OUT.video" "heap=unset" "TATE leaves the dmabuf heap to DSperate"
 [ "$(tail -n 1 "$OUT")" = "$ROM" ] && pass || fail "TATE content path is the last argument"
 if grep -q '^--layout$' "$OUT"; then fail "TATE forces the layout on the command line"; else pass; fi
 check_line "$TATE_INI" "layout = vertical" "TATE starts stacked"
 check_line "$TATE_INI" "layout_cycle = vertical,single,dominant_v" "TATE cycles portrait layouts only"
+check_line "$TATE_INI" "screen = top" "TATE keeps its main screen to itself"
+if grep -q '^screen = ' "$PLAIN_INI"; then fail "plain DSperate gets a main screen of its own"; else pass; fi
 # The shipped global binds x = x and y = y and leaves a, b, the d-pad and the
 # stick at DSperate's defaults (a = b, b = a, dpup..., leftx/lefty).
 check_line "$TATE_INI" "up = dpleft" "TATE up is the global left"
@@ -423,6 +449,18 @@ rc=$?
 [ ! -e "$OUT" ] && pass || fail ".7z should not launch the emulator"
 check_contains "$NOTICE" "not supported" ".7z notice title"
 check_contains "$NOTICE" ".7z" ".7z notice names the format"
+
+# The message finds xylem's session by itself, with and without Leaf's font.
+TEST_XDG_RUNTIME= DS_NOTICE_OUT="$NOTICE" run_wrapper "$SEVEN" >/dev/null 2>&1
+check_line "$NOTICE.video" "display=wayland-1" "notice defaults to xylem's Wayland display"
+check_line "$NOTICE.video" "runtime=/run/xylem/xdg" "notice defaults to xylem's runtime directory"
+: >"$TMP/font.ttf"
+rm -f "$NOTICE.video"
+TEST_XDG_RUNTIME= CAT_FONT_PATH="$TMP/font.ttf" DS_NOTICE_OUT="$NOTICE" run_wrapper "$SEVEN" >/dev/null 2>&1
+check_contains "$NOTICE" "--font" "notice uses Leaf's font when there is one"
+check_line "$NOTICE.video" "display=wayland-1" "notice with a font defaults to xylem's Wayland display"
+check_line "$NOTICE.video" "runtime=/run/xylem/xdg" "notice with a font defaults to xylem's runtime directory"
+unset TEST_XDG_RUNTIME CAT_FONT_PATH
 
 # Every case sets all three explicitly: an assignment before a function call
 # persists in this shell, so a failure mode would otherwise leak forward. They
@@ -604,6 +642,126 @@ ra_launch "$ROM" JAWAKA_GAME_CORE_ID=dsperate_tate \
 [ -e "$OUT" ] && pass || fail "TATE account launch reached the emulator"
 if [ -s "$HELPER_LOG" ]; then fail "a TATE helper saw the account environment: $(sort -u "$HELPER_LOG" | tr '\n' ' ')"; else pass; fi
 check_contains "$OUT.env" "UMRK_RA_ACCOUNT_PASSWORD=[$RA_SECRET]" "TATE passes the snapshot through"
+
+# --- Leaf built-in layout (launch.sh at the root) ----------------------------
+# Leaf 1.0 ships the same wrapper at the package root as launch.sh beside bin/
+# and defaults/ (no scripts/ folder, no pak.json). Settings, saves and the
+# RetroAchievements account directory must match the store pak's paths so a
+# store-package user's data carries over unchanged, on mlp1, on rgdsplus, and
+# for a ROM on a second card.
+LEAF="$TMP/leaf-dsperate"
+mkdir -p "$LEAF/bin" "$LEAF/defaults"
+cp "$WRAPPER" "$LEAF/launch.sh"
+cp "$REPO_ROOT/pak/ra-account-v1" "$LEAF/ra-account-v1"
+cp "$REPO_ROOT/pak/defaults/dsperate.ini" "$LEAF/defaults/dsperate.ini"
+cp "$REPO_ROOT/pak/defaults/config.version" "$LEAF/defaults/config.version"
+cp "$PAK/bin/dsperate" "$LEAF/bin/dsperate"
+cp "$PAK/bin/dsperate-notice" "$LEAF/bin/dsperate-notice"
+chmod 755 "$LEAF/launch.sh" "$LEAF/bin/dsperate" "$LEAF/bin/dsperate-notice"
+LEAF_ROOT="$(CDPATH= cd -- "$LEAF" && pwd)"
+PAK_ROOT="$(CDPATH= cd -- "$PAK" && pwd)"
+
+run_leaf() { ( TEST_SCRIPT="$LEAF/launch.sh" run_wrapper "$@" ); }
+arg_value() { sed -n "/^$2\$/{n;p;}" "$1"; }
+
+# MLP1: same ROM and same environment as the pak run.
+rm -f "$OUT" "$OUT.bin" "$OUT.xdg" "$OUT.video"
+run_wrapper "$ROM"
+[ "$(cat "$OUT.bin")" = "$PAK_ROOT/bin/dsperate" ] && pass || fail "pak starts its own bin/dsperate"
+PAK_CFG="$(arg_value "$OUT" --config)"
+PAK_SAVE="$(arg_value "$OUT" --save)"
+PAK_MANAGED="$(arg_value "$OUT" --managed-account-dir)"
+PAK_XDG="$(cat "$OUT.xdg")"
+
+sed 's/^stick_deadzone = 12000$/stick_deadzone = 4321/' "$GLOBAL_INI" >"$GLOBAL_INI.edit"
+mv "$GLOBAL_INI.edit" "$GLOBAL_INI"
+cp "$GLOBAL_INI" "$TMP/mlp1-user-edit.ini"
+
+rm -f "$OUT" "$OUT.bin" "$OUT.xdg" "$OUT.video"
+run_leaf "$ROM"
+[ "$(cat "$OUT.bin")" = "$LEAF_ROOT/bin/dsperate" ] && pass || fail "Leaf layout starts its own bin/dsperate"
+[ "$(arg_value "$OUT" --config)" = "$PAK_CFG" ] && pass || fail "Leaf --config matches pak"
+[ "$(arg_value "$OUT" --save)" = "$PAK_SAVE" ] && pass || fail "Leaf --save matches pak"
+[ "$(arg_value "$OUT" --managed-account-dir)" = "$PAK_MANAGED" ] && pass || fail "Leaf --managed-account-dir matches pak"
+[ "$(cat "$OUT.xdg")" = "$PAK_XDG" ] && pass || fail "Leaf XDG_CONFIG_HOME matches pak"
+cmp -s "$GLOBAL_INI" "$TMP/mlp1-user-edit.ini" && pass || fail "Leaf left existing dsperate.ini untouched"
+check_contains "$GLOBAL_INI" "stick_deadzone = 4321" "Leaf preserved user edit in dsperate.ini"
+
+rm -f "$OUT" "$OUT.bin" "$OUT.video"
+( JAWAKA_GAME_CORE_ID=dsperate_tate; export JAWAKA_GAME_CORE_ID; run_leaf "$ROM" )
+[ "$(cat "$OUT.bin")" = "$LEAF_ROOT/bin/dsperate" ] && pass || fail "Leaf TATE starts its own bin/dsperate"
+[ "$(sed -n 2p "$OUT.video")" = 270 ] && pass || fail "Leaf TATE sets DS_ROTATE=270"
+
+# rgdsplus: USERDATA_PATH under .userdata/rgdsplus, primary card and a second
+# card in ROMS_PATHS="<primary>/Roms:<second>/Roms" (xylem's /roms card).
+RG_USERDATA="$SD/.userdata/rgdsplus"
+RG_CARD2="$TMP/rgdsplus-card2"
+mkdir -p "$RG_CARD2/Roms/NDS/Some Folder" "$RG_CARD2/Saves" "$RG_CARD2/States"
+RG_ROM2="$RG_CARD2/Roms/NDS/Some Folder/Game (USA).nds"
+: >"$RG_ROM2"
+RG_ROOTS="$SD/Roms:$RG_CARD2/Roms"
+
+rm -f "$OUT" "$OUT.bin" "$OUT.xdg" "$OUT.video"
+( TEST_PLATFORM=rgdsplus TEST_USERDATA="$RG_USERDATA" TEST_ROOTS="$RG_ROOTS" run_wrapper "$ROM" )
+RG1_PAK_CFG="$(arg_value "$OUT" --config)"
+RG1_PAK_SAVE="$(arg_value "$OUT" --save)"
+RG1_PAK_MANAGED="$(arg_value "$OUT" --managed-account-dir)"
+RG1_PAK_XDG="$(cat "$OUT.xdg")"
+
+RG_GLOBAL_INI="$RG_USERDATA/dsperate/dsperate.ini"
+sed 's/^stick_deadzone = 12000$/stick_deadzone = 5678/' "$RG_GLOBAL_INI" >"$RG_GLOBAL_INI.edit"
+mv "$RG_GLOBAL_INI.edit" "$RG_GLOBAL_INI"
+cp "$RG_GLOBAL_INI" "$TMP/rg-user-edit.ini"
+
+rm -f "$OUT" "$OUT.bin" "$OUT.xdg" "$OUT.video"
+( TEST_PLATFORM=rgdsplus TEST_USERDATA="$RG_USERDATA" TEST_ROOTS="$RG_ROOTS" run_leaf "$ROM" )
+[ "$(cat "$OUT.bin")" = "$LEAF_ROOT/bin/dsperate" ] && pass || fail "rgdsplus Leaf starts its own bin/dsperate"
+[ "$(arg_value "$OUT" --config)" = "$RG1_PAK_CFG" ] && pass || fail "rgdsplus Leaf --config matches pak"
+[ "$(arg_value "$OUT" --config)" = "$RG_GLOBAL_INI" ] && pass || fail "rgdsplus --config is under .userdata/rgdsplus"
+[ "$(arg_value "$OUT" --save)" = "$RG1_PAK_SAVE" ] && pass || fail "rgdsplus Leaf --save matches pak"
+[ "$(arg_value "$OUT" --managed-account-dir)" = "$RG1_PAK_MANAGED" ] && pass || fail "rgdsplus Leaf --managed-account-dir matches pak"
+[ "$(arg_value "$OUT" --managed-account-dir)" = "$RG_USERDATA/dsperate/retroachievements" ] \
+    && pass || fail "rgdsplus --managed-account-dir is under .userdata/rgdsplus"
+[ "$(cat "$OUT.xdg")" = "$RG1_PAK_XDG" ] && pass || fail "rgdsplus Leaf XDG_CONFIG_HOME matches pak"
+case "$(cat "$OUT.xdg")" in "$RG_USERDATA/dsperate/games/"*) pass ;; *) fail "rgdsplus XDG_CONFIG_HOME is under .userdata/rgdsplus" ;; esac
+cmp -s "$RG_GLOBAL_INI" "$TMP/rg-user-edit.ini" && pass || fail "rgdsplus Leaf left existing dsperate.ini untouched"
+check_contains "$RG_GLOBAL_INI" "stick_deadzone = 5678" "rgdsplus Leaf preserved user edit in dsperate.ini"
+
+rm -f "$OUT" "$OUT.bin" "$OUT.video"
+( TEST_PLATFORM=rgdsplus TEST_USERDATA="$RG_USERDATA" TEST_ROOTS="$RG_ROOTS" \
+  JAWAKA_GAME_CORE_ID=dsperate_tate; export JAWAKA_GAME_CORE_ID; run_leaf "$ROM" )
+[ "$(cat "$OUT.bin")" = "$LEAF_ROOT/bin/dsperate" ] && pass || fail "rgdsplus Leaf TATE starts its own bin/dsperate"
+[ "$(sed -n 2p "$OUT.video")" = 270 ] && pass || fail "rgdsplus Leaf TATE sets DS_ROTATE=270"
+
+# Same on rgdsplus for a ROM on the second card: save must go to that card.
+rm -f "$OUT" "$OUT.bin" "$OUT.xdg" "$OUT.video"
+( TEST_PLATFORM=rgdsplus TEST_USERDATA="$RG_USERDATA" TEST_SOURCE="$RG_CARD2" TEST_ROOTS="$RG_ROOTS" \
+  run_wrapper "$RG_ROM2" )
+RG2_PAK_CFG="$(arg_value "$OUT" --config)"
+RG2_PAK_SAVE="$(arg_value "$OUT" --save)"
+RG2_PAK_MANAGED="$(arg_value "$OUT" --managed-account-dir)"
+RG2_PAK_XDG="$(cat "$OUT.xdg")"
+
+rm -f "$OUT" "$OUT.bin" "$OUT.xdg" "$OUT.video"
+( TEST_PLATFORM=rgdsplus TEST_USERDATA="$RG_USERDATA" TEST_SOURCE="$RG_CARD2" TEST_ROOTS="$RG_ROOTS" \
+  run_leaf "$RG_ROM2" )
+RG2_LEAF_SAVE="$(arg_value "$OUT" --save)"
+[ "$(cat "$OUT.bin")" = "$LEAF_ROOT/bin/dsperate" ] && pass || fail "rgdsplus second-card Leaf starts its own bin/dsperate"
+[ "$(arg_value "$OUT" --config)" = "$RG2_PAK_CFG" ] && pass || fail "rgdsplus second-card Leaf --config matches pak"
+[ "$RG2_LEAF_SAVE" = "$RG2_PAK_SAVE" ] && pass || fail "rgdsplus second-card Leaf --save matches pak"
+case "$RG2_LEAF_SAVE" in "$RG_CARD2/Saves/DSperate/v2-"*"/Game (USA).sav") pass ;; *) fail "rgdsplus second-card save goes to the second card (got $RG2_LEAF_SAVE)" ;; esac
+[ "$RG2_LEAF_SAVE" != "$RG1_PAK_SAVE" ] && pass || fail "rgdsplus second-card save is separate from primary card"
+[ "$(arg_value "$OUT" --managed-account-dir)" = "$RG2_PAK_MANAGED" ] && pass || fail "rgdsplus second-card Leaf --managed-account-dir matches pak"
+[ "$(cat "$OUT.xdg")" = "$RG2_PAK_XDG" ] && pass || fail "rgdsplus second-card Leaf XDG_CONFIG_HOME matches pak"
+[ "$(cat "$OUT.xdg")" != "$RG1_PAK_XDG" ] && pass || fail "rgdsplus second-card XDG_CONFIG_HOME is separate from primary card"
+cmp -s "$RG_GLOBAL_INI" "$TMP/rg-user-edit.ini" && pass || fail "rgdsplus second-card Leaf left existing dsperate.ini untouched"
+
+rm -f "$OUT" "$OUT.bin" "$OUT.video"
+( TEST_PLATFORM=rgdsplus TEST_USERDATA="$RG_USERDATA" TEST_SOURCE="$RG_CARD2" TEST_ROOTS="$RG_ROOTS" \
+  JAWAKA_GAME_CORE_ID=dsperate_tate; export JAWAKA_GAME_CORE_ID; run_leaf "$RG_ROM2" )
+[ "$(cat "$OUT.bin")" = "$LEAF_ROOT/bin/dsperate" ] && pass || fail "rgdsplus second-card Leaf TATE starts its own bin/dsperate"
+[ "$(sed -n 2p "$OUT.video")" = 270 ] && pass || fail "rgdsplus second-card Leaf TATE sets DS_ROTATE=270"
+[ "$(arg_value "$OUT" --save)" = "$RG2_PAK_SAVE" ] && pass || fail "rgdsplus second-card Leaf TATE saves to the second card"
 
 echo "test-wrapper: $((checks - failures))/$checks checks passed"
 [ "$failures" -eq 0 ]

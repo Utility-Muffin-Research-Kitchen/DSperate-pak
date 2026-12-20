@@ -1,5 +1,5 @@
-fingerprint b752d035a1de1ab72bffc8f867fe1efcaffd59c7
-compiler 12.3.0 (aarch64-buildroot-linux-gnu)
-commit 3a2bcd2cca016b2c38f9a11a5159ab9c3d16b883
-date 2026-11-20T21:42Z
-scenes mlbis sm64 etody dbori meteos gsdd st nsmb ghontour mkds
+fingerprint 2d5b3612aed850a92b53fb7b5d6b66a07e42e61c
+compiler 15.2.0 (aarch64-buildroot-linux-gnu)
+commit 6e87946d10732cd6d56b6399bdf4d53029086b42
+date 2026-12-19T20:17Z
+scenes mlbis sm64 etody dbori meteos gsdd st nsmb ghontour mkds gpu-gsdd gpu-st gpu-nsmb gpu-sm64 gpu-dbori

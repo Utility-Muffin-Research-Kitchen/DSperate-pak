@@ -1,8 +1,9 @@
 #!/bin/sh
-# DSperate launch wrapper for Leaf on MLP1.
+# DSperate launch wrapper for Leaf.
 #
-# This is the `type: "path"` core target declared in pak.json
-# (`scripts/run.sh`). Leaf/Jawaka execs it with one absolute content path:
+# In the content pak this is `scripts/run.sh` (the `type: "path"` core target
+# declared in pak.json); in Leaf's own copy it is `launch.sh` at the package
+# root. Leaf/Jawaka execs it with one absolute content path:
 #
 #     run.sh /path/to/game.nds
 #
@@ -58,7 +59,12 @@ restore_ra_account_snapshot() {
 }
 
 # Resolved only now: dirname is a helper process too.
-ROOT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+if [ -f "$SCRIPT_DIR/bin/dsperate" ]; then
+    ROOT_DIR="$SCRIPT_DIR"
+else
+    ROOT_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+fi
 
 # --- runtime environment -----------------------------------------------------
 # Source the launcher's exported environment when it is present, without
@@ -134,15 +140,15 @@ show_notice() {
     [ -x "$NOTICE_BIN" ] || return 0
     if [ -n "$NOTICE_FONT" ]; then
         SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-wayland}" \
-        WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" \
-        XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run}" \
+        WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}" \
+        XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/xylem/xdg}" \
         SDL_JOYSTICK_DISABLE_UDEV=1 \
         "$NOTICE_BIN" --font "$NOTICE_FONT" --timeout "${DS_NOTICE_TIMEOUT:-10}" \
             "$@" >>"$LOG_FILE" 2>&1 || true
     else
         SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-wayland}" \
-        WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" \
-        XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run}" \
+        WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}" \
+        XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/xylem/xdg}" \
         SDL_JOYSTICK_DISABLE_UDEV=1 \
         "$NOTICE_BIN" --timeout "${DS_NOTICE_TIMEOUT:-10}" \
             "$@" >>"$LOG_FILE" 2>&1 || true
@@ -518,6 +524,11 @@ if [ "$TATE" = 1 ]; then
     cfg_ensure_key "$GAME_INI" video layout vertical || die "cannot set the TATE layout"
     cfg_ensure_key "$GAME_INI" video layout_cycle vertical,single,dominant_v ||
         die "cannot set the TATE layout"
+    # The screen the single and large-and-small layouts favour is TATE's own too:
+    # DSperate keeps a hotkey's choice in this file only for a key it already
+    # has, and in the shared config otherwise.
+    _screen="$(ini_get "$GLOBAL_INI" video screen)"
+    cfg_ensure_key "$GAME_INI" video screen "${_screen:-top}" || die "cannot set the TATE layout"
 
     # On the panel the controls turn with the MLP1: each DS button takes the
     # global binding of the one a quarter turn round from it, and the stick's
@@ -663,8 +674,8 @@ fi
 # the window's left edge, which is the clockwise turn the controls above
 # assume. Otherwise DS_ROTATE is cleared so an inherited value cannot turn it.
 export SDL_VIDEODRIVER=wayland
-export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run}"
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/xylem/xdg}"
 export SDL_JOYSTICK_DISABLE_UDEV=1
 if [ "$TATE" = 1 ]; then
     export DS_ROTATE=270
@@ -672,11 +683,24 @@ else
     unset DS_ROTATE
 fi
 # The Wayland dmabuf sink allocates four panel-sized buffers (five under GPU
-# present). DSperate prefers the CMA heap, but the MLP1's pool is 16 MB and
-# page cache usually fills it, so the allocation fails and the picture falls
-# back to the slower window surface. Weston on the MLP1 accepts buffers from
-# the non-contiguous heap, so name it and skip the CMA attempt.
-export DS_DMA_HEAP=system-uncached
+# present). On xylem the choice of heap is DSperate's: its kernel has `system`
+# and CMA only, and DSperate takes system pages first where the display
+# controller can scan them, as the RK3566's can. Naming a heap that does not
+# exist is worse than naming none, because a named heap is the only one tried
+# and the picture then drops to the slower SDL renderer. A vendor kernel does
+# have `system-uncached`; there DSperate would prefer a CMA pool that page cache
+# usually fills, so it is named. DS_DMA_HEAP_DIR is for the wrapper tests.
+if [ -e "${DS_DMA_HEAP_DIR:-/dev/dma_heap}/system-uncached" ]; then
+    export DS_DMA_HEAP=system-uncached
+else
+    unset DS_DMA_HEAP
+fi
+
+# DSperate 4.6 writes straight to ALSA when SDL's audio driver is ALSA, as it is
+# on xylem. ALSA's default device there is PulseAudio, and through it that path
+# never builds up a buffer: the stream runs empty between frames and the sound
+# breaks up. This keeps SDL's own device, which holds its usual 3 frames.
+export DS_AUDIO_SDL=1
 
 # The frozen controller roster that Jawaka publishes for the launch is kept.
 # Without one, SDL scans for itself; a direct-launch fallback is not invented.

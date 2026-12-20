@@ -1,0 +1,15 @@
+diff --git a/src/core/nds.cpp b/src/core/nds.cpp
+index b8359f1..32fe461 100644
+--- a/src/core/nds.cpp
++++ b/src/core/nds.cpp
+@@ -371,7 +371,10 @@ bool NDS::save_firmware_override(const std::string& path, std::string& err) {
+       f.write(reinterpret_cast<const char*>(&r.page), 4);
+       f.write(reinterpret_cast<const char*>(r.data), FW_PAGE);
+     }
++    f.flush();
+     if (!f) { err = "write failed"; return false; }
++    f.close();
++    if (f.fail()) { err = "close failed"; return false; }
+   }
+   // Rename over the old one so an interrupted write can't leave a truncated override.
+   if (std::rename(tmp.c_str(), path.c_str()) != 0) { err = "cannot replace"; std::remove(tmp.c_str()); return false; }

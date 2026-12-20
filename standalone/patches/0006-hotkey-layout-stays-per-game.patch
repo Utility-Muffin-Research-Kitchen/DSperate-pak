@@ -1,0 +1,18 @@
+diff --git a/src/frontend/sdl/main.cpp b/src/frontend/sdl/main.cpp
+index 2ccf94b..5690d38 100644
+--- a/src/frontend/sdl/main.cpp
++++ b/src/frontend/sdl/main.cpp
+@@ -4184,7 +4184,12 @@ sdl_ready:
+   host.reopen = [&] { reopen_display(); };
+   // The layout hotkeys keep what they changed where the menu's SAVE TO says, as a menu change would be.
+   auto store_hotkey_layout = [&](const char* key, const std::string& value) {
+-    const std::string& path = host.save_per_game() ? session.game_ini : global_ini;
++    // UMRK: a key the game's own file sets stays there. That file wins at the
++    // next launch, so a choice kept in the global one would be lost for this
++    // game and change every other (DSperate TATE's file always has a layout).
++    ds::sdl::Config own;
++    if (!session.game_ini.empty()) own.load(session.game_ini);
++    const std::string& path = host.save_per_game() || own.has(key) ? session.game_ini : global_ini;
+     if (!ds::sdl::Config::store(path, key, value)) std::fprintf(stderr, "settings: cannot write %s\n", path.c_str());
+     else VLOG("settings: %s = %s kept in %s\n", key, value.c_str(), path.c_str());
+   };

@@ -15,7 +15,7 @@ with tarfile.open(sys.argv[1]) as archive:
     lock = json.loads(read("standalone/upstream.lock.json"))
     for name in ("dsperate-src/CMakeLists.txt", "dsperate-src/LICENSE",
                  "standalone/build-dsperate.sh", "standalone/build-in-container.sh",
-                 "standalone/mlp1-toolchain.cmake", "standalone/verify-binary.sh",
+                 "standalone/xylem-toolchain.cmake", "standalone/verify-binary.sh",
                  lock["notice"]["source"], lock["device"]["allowed_libraries"],
                  "LICENSES/REPO-LICENSE.txt", "Makefile", "pak/scripts/run.sh",
                  "vulkan-headers/include/vulkan/vulkan.h", "vulkan-headers/include/vulkan/vulkan_core.h",

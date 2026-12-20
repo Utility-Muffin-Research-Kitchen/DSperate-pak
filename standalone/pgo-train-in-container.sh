@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside the pinned MLP1 toolchain image; started by pgo-train.sh.
+# Runs inside the pinned xylem-toolchain image; started by pgo-train.sh.
 #
 #   /src         the pinned commit with the locked patches applied (read-only)
 #   /standalone  this directory: the lock and the toolchain file
@@ -11,7 +11,7 @@ set -euo pipefail
 
 : "${CROSS:?}" "${SOURCE_COMMIT:?}" "${CHEEVOS_VERSION:?}" "${DSPERATE_LOCK_VERSION:?}" "${DSPERATE_LOCK_COMMIT:?}"
 export DSPERATE_LOCK_VERSION DSPERATE_LOCK_COMMIT
-export PATH="/opt/mlp1-toolchain/bin:$PATH"
+export PATH="/opt/xylem-toolchain/bin:$PATH"
 
 BUILD=/work/pgo-gen
 log() { echo "pgo-train-in-container: $*"; }
@@ -58,13 +58,21 @@ HEADLESS="$(find "$BUILD" -type f -name dsperate-headless -perm -u+x -print -qui
 # One pak-local boot follows them: Mario Kart DS, whose attract-mode race the
 # upstream scenes do not cover. Without it, the MLP1 release build dropped
 # frames in that race that a build with no profile at all did not.
+# Since v4.0.0 upstream runs five of the same scenes a second time through the GPU
+# route (the geometry stream, the split compose and its merge), with a raster
+# that draws nothing. GPU 3D is off by default here, but a player can turn it
+# on, and without these runs all of that is built cold.
 # The real BIOS and firmware matter: without them the JIT translates
 # one-instruction blocks and the profile describes another program.
+# The image's own glibc is older than the SDK's, so the training binary runs
+# through the sysroot's loader and libraries.
+SYSROOT=/opt/xylem-toolchain/aarch64-buildroot-linux-gnu/sysroot
+RUN=("$SYSROOT/lib/ld-linux-aarch64.so.1" --library-path "$SYSROOT/lib:$SYSROOT/usr/lib")
 COMMON=(--direct --bios9 /bios/bios9.bin --bios7 /bios/bios7.bin --firmware /bios/firmware.bin)
 mkdir -p /work/scenes
 train() {
   local name="$1"; shift
-  if "$HEADLESS" "${COMMON[@]}" "$@" >"/work/scenes/$name.log" 2>&1; then
+  if "${RUN[@]}" "$HEADLESS" "${COMMON[@]}" "$@" >"/work/scenes/$name.log" 2>&1; then
     : >"/work/scenes/$name.ok"
   else
     echo "pgo-train-in-container: scene $name failed:" >&2
@@ -83,10 +91,17 @@ train nsmb   --frames 1500 "/roms/New Super Mario Bros..nds" &
 train ghontour --guitar-grip --save /src/scenes/ghontour.sav --load-state /src/scenes/ghontour.dss \
   --replay /src/scenes/ghontour.dsin --frames 1200 "/roms/Guitar Hero - On Tour.nds" &
 train mkds   --frames 2400 "/roms/Mario Kart DS.nds" &
+train_gpu() { DS_GPU3D_API=null DS_SPLIT3D=present train "$1" --gpu3d "${@:2}"; }
+train_gpu gpu-gsdd  --frames 2400 "/roms/Golden Sun - Dark Dawn.nds" &
+train_gpu gpu-st    --frames 2400 "/roms/Legend of Zelda, The - Spirit Tracks.nds" &
+train_gpu gpu-nsmb  --frames 1500 "/roms/New Super Mario Bros..nds" &
+train_gpu gpu-sm64  --replay /src/scenes/sm64.dsin  --frames 600 "/roms/Super Mario 64 DS.nds" &
+train_gpu gpu-dbori --replay /src/scenes/dbori.dsin --frames 600 "/roms/Dragon Ball - Origins.nds" &
 wait
 
 SCENES=""
-for name in mlbis sm64 etody dbori meteos gsdd st nsmb ghontour mkds; do
+for name in mlbis sm64 etody dbori meteos gsdd st nsmb ghontour mkds \
+            gpu-gsdd gpu-st gpu-nsmb gpu-sm64 gpu-dbori; do
   [ -f "/work/scenes/$name.ok" ] && SCENES="${SCENES:+$SCENES }$name"
 done
 [ -n "$SCENES" ] || { echo "pgo-train-in-container: no scene ran" >&2; exit 1; }
