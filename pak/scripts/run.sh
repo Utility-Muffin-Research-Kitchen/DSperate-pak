@@ -720,6 +720,74 @@ ARM9="$(bios_file "$NDS_BIOS_DIR/nds_bios_arm9.bin")"
 ARM7="$(bios_file "$NDS_BIOS_DIR/nds_bios_arm7.bin")"
 FW="$(bios_file "$NDS_BIOS_DIR/nds_firmware.bin")"
 
+# --- saves from DraStic ------------------------------------------------------
+# DraStic's .dsv and Fun DraStic's .sram hold the same image of the save chip as
+# DSperate's .sav, with 122 bytes behind it that end in a fixed mark. DSperate
+# is told the name of its save (--save), so it never looks for them itself. The
+# first time a game starts without a save of DSperate's own, the newest old one
+# under the ROM's name is copied. Only copied: the old file is never changed, and
+# DSperate's own save always wins.
+SAVE_FILE="$SAVES_DIR/$ROM_STEM.sav"
+
+has_dsv_footer() {
+    [ "$(tail -c 16 "$1" 2>/dev/null | tr -d '\000')" = '|-DESMUME SAVE-|' ]
+}
+
+# copy_old_save OLD NEW: the image without the footer. 0 when NEW holds it, 1
+# when nothing was ever saved in it (every byte 0x00 or 0xFF), 2 on a failure.
+copy_old_save() {
+    _bytes="$(wc -c <"$1" 2>/dev/null | tr -d ' ')"
+    [ -n "$_bytes" ] || return 2
+    if has_dsv_footer "$1"; then _bytes=$((_bytes - 122)); fi
+    [ "$_bytes" -gt 0 ] || return 1
+    head -c "$_bytes" "$1" >"$2" 2>/dev/null || return 2
+    [ "$(wc -c <"$2" 2>/dev/null | tr -d ' ')" = "$_bytes" ] || return 2
+    for _fill in '\000' '\377'; do
+        [ "$(LC_ALL=C tr -d "$_fill" <"$2" | head -c 1 | wc -c | tr -d ' ')" != 0 ] || return 1
+    done
+    return 0
+}
+
+import_old_save() {
+    [ ! -s "$SAVE_FILE" ] || return 0
+    _tmp="$SAVE_FILE.import"
+    _best="$_tmp.best"
+    _from=""
+    # Leaf 0.14 kept Fun DraStic's saves on the primary card, whichever card the
+    # ROM was on, and DraStic's in its own folder on the card Leaf ran from. The
+    # other places are where a person would put one.
+    for _old in "$SAVES_PATH/NDS/$ROM_STEM.dsv" \
+                "$SAVES_PATH/NDS/$ROM_STEM.sram" \
+                "$SDCARD_PATH/Saves/NDS/$ROM_STEM.dsv" \
+                "$SDCARD_PATH/Saves/NDS/$ROM_STEM.sram" \
+                "${ROM_PATH%/*}/$ROM_STEM.dsv" \
+                "${ROMS_PATH%/Roms}/.umrk/mlp1/drastic/backup/$ROM_STEM.dsv" \
+                "$SDCARD_PATH/.umrk/mlp1/drastic/backup/$ROM_STEM.dsv"; do
+        [ -f "$_old" ] || continue
+        if [ -n "$_from" ] && [ ! "$_old" -nt "$_from" ]; then continue; fi
+        _rc=0
+        copy_old_save "$_old" "$_tmp" || _rc=$?
+        case "$_rc" in
+            0) mv -f "$_tmp" "$_best" || _rc=2; _from="$_old" ;;
+            1) log "nothing saved in $_old, not importing it" ;;
+        esac
+        if [ "$_rc" = 2 ]; then
+            rm -f "$_tmp" "$_best"
+            # Starting without it would begin a new game over the old one.
+            die "Could not copy your old save for this game. Check that the card has free space."
+        fi
+    done
+    rm -f "$_tmp"
+    [ -n "$_from" ] || return 0
+    sync "$_best" 2>/dev/null || sync
+    if ! mv -f "$_best" "$SAVE_FILE"; then
+        rm -f "$_best"
+        die "Could not copy your old save for this game. Check that the card has free space."
+    fi
+    log "imported the save $_from as $SAVE_FILE"
+}
+import_old_save
+
 # --- launch ------------------------------------------------------------------
 # Battery saves go to a per-source, per-game file under Saves/DSperate; the
 # states and cache paths were set above. No video sink is named: with
@@ -729,7 +797,7 @@ FW="$(bios_file "$NDS_BIOS_DIR/nds_firmware.bin")"
 # Both fallbacks were checked on the MLP1 with the dmabuf allocation forced to
 # fail. --no-mic disables real capture.
 set -- --config "$GLOBAL_INI" --cache-root-only --single-rom \
-       --save "$SAVES_DIR/$ROM_STEM.sav" \
+       --save "$SAVE_FILE" \
        --fullscreen --no-mic \
        --managed-account-dir "$MANAGED_DIR"
 

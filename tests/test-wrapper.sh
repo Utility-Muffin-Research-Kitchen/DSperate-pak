@@ -763,5 +763,87 @@ rm -f "$OUT" "$OUT.bin" "$OUT.video"
 [ "$(sed -n 2p "$OUT.video")" = 270 ] && pass || fail "rgdsplus second-card Leaf TATE sets DS_ROTATE=270"
 [ "$(arg_value "$OUT" --save)" = "$RG2_PAK_SAVE" ] && pass || fail "rgdsplus second-card Leaf TATE saves to the second card"
 
+# --- saves from DraStic ------------------------------------------------------
+# An image with something in it, as DraStic keeps it: the chip and the 122-byte
+# footer that ends in DeSmuME's mark.
+DS_IMG="$TMP/ds-image"
+DS_OLD="$TMP/ds-old"
+printf 'progress' >"$DS_IMG"
+head -c 504 /dev/zero >>"$DS_IMG"
+{ cat "$DS_IMG"; printf '|<--Snip above here to create a raw sav by excluding this DeSmuME savedata footer:'; \
+  head -c 24 /dev/zero; printf '|-DESMUME SAVE-|'; } >"$DS_OLD"
+[ "$(wc -c <"$DS_OLD" | tr -d ' ')" = 634 ] && pass || fail "the test's .dsv has a 122-byte footer"
+DS_N=0
+# ds_game: a ROM of its own for each case; sets DS_ROM and DS_STEM
+ds_game() {
+    DS_N=$((DS_N + 1)); DS_STEM="Old Save $DS_N (USA)"; DS_ROM="${1:-$SD}/Roms/NDS/$DS_STEM.nds"
+    : >"$DS_ROM"; rm -f "$OUT"
+}
+ds_saves() { arg_value "$OUT" --save; }
+mkdir -p "$SD/Saves/NDS" "$SECONDARY/Roms/NDS" "$SECONDARY/Saves/NDS" "$SECONDARY/.umrk/mlp1/drastic/backup"
+DS_LOG="$SD/.userdata/mlp1/logs/dsperate.log"
+
+ds_game; cp "$DS_OLD" "$SD/Saves/NDS/$DS_STEM.dsv"
+run_wrapper "$DS_ROM"; DS_SAVE="$(ds_saves)"
+cmp -s "$DS_SAVE" "$DS_IMG" && pass || fail "a .dsv in Saves/NDS becomes DSperate's save, without its footer"
+cmp -s "$SD/Saves/NDS/$DS_STEM.dsv" "$DS_OLD" && pass || fail "the .dsv itself stays as it was"
+check_contains "$DS_LOG" "imported the save $SD/Saves/NDS/$DS_STEM.dsv" "the import is logged"
+[ "$(ls "$(dirname "$DS_SAVE")" | wc -l | tr -d ' ')" = 1 ] && pass || fail "the import leaves nothing beside the save"
+printf 'played on' >"$DS_SAVE"; touch "$SD/Saves/NDS/$DS_STEM.dsv"
+run_wrapper "$DS_ROM"
+[ "$(cat "$DS_SAVE")" = 'played on' ] && pass || fail "DSperate's own save wins over a newer .dsv"
+
+ds_game; cp "$DS_OLD" "$SD/Saves/NDS/$DS_STEM.sram"
+run_leaf "$DS_ROM"
+cmp -s "$(ds_saves)" "$DS_IMG" && pass || fail "Fun DraStic's .sram is taken too, by Leaf's built-in DSperate"
+
+ds_game; cp "$DS_IMG" "${DS_ROM%.nds}.dsv"
+run_wrapper "$DS_ROM"
+cmp -s "$(ds_saves)" "$DS_IMG" && pass || fail "a .dsv beside the ROM, without a footer, is copied whole"
+
+# Leaf 0.14 wrote them to the primary card for a ROM on the second one too
+ds_game "$SECONDARY"; cp "$DS_OLD" "$SD/Saves/NDS/$DS_STEM.sram"
+( TEST_SOURCE="$SECONDARY" run_wrapper "$DS_ROM" )
+cmp -s "$(ds_saves)" "$DS_IMG" && pass || fail "a second-card ROM finds its save on the primary card"
+case "$(ds_saves)" in "$SECONDARY/Saves/DSperate/"*) pass ;; *) fail "and keeps its own on the second card" ;; esac
+
+ds_game "$SECONDARY"; cp "$DS_OLD" "$SECONDARY/.umrk/mlp1/drastic/backup/$DS_STEM.dsv"
+( TEST_SOURCE="$SECONDARY" run_wrapper "$DS_ROM" )
+cmp -s "$(ds_saves)" "$DS_IMG" && pass || fail "a Leaf 0.14 card in the second slot brings DraStic's own folder"
+
+ds_game; cp "$DS_OLD" "$SD/Saves/NDS/$DS_STEM.dsv"; { printf 'newer'; tail -c +6 "$DS_OLD"; } >"$SD/Saves/NDS/$DS_STEM.sram"
+touch -t 202601010000 "$SD/Saves/NDS/$DS_STEM.dsv"; touch -t 202602010000 "$SD/Saves/NDS/$DS_STEM.sram"
+run_wrapper "$DS_ROM"
+[ "$(head -c 5 "$(ds_saves)")" = newer ] && pass || fail "the newer of two old saves is taken"
+ds_game; cp "$DS_OLD" "$SD/Saves/NDS/$DS_STEM.dsv"; { head -c 512 /dev/zero | LC_ALL=C tr '\000' '\377'; tail -c 122 "$DS_OLD"; } >"$SD/Saves/NDS/$DS_STEM.sram"
+touch -t 202601010000 "$SD/Saves/NDS/$DS_STEM.dsv"; touch -t 202602010000 "$SD/Saves/NDS/$DS_STEM.sram"
+run_wrapper "$DS_ROM"
+cmp -s "$(ds_saves)" "$DS_IMG" && pass || fail "a newer but blank one doesn't hide a save"
+
+ds_game; head -c 634 /dev/zero >"$SD/Saves/NDS/$DS_STEM.dsv"; : >"$SD/Saves/NDS/$DS_STEM.sram"
+run_wrapper "$DS_ROM"
+[ ! -e "$(ds_saves)" ] && pass || fail "a blank and an empty file are not imported"
+[ -s "$OUT" ] && pass || fail "and the game starts without one"
+
+ds_game; cp "$DS_OLD" "$SD/Saves/NDS/Another Game (USA).dsv"
+run_wrapper "$DS_ROM"
+[ ! -e "$(ds_saves)" ] && pass || fail "another game's save is left alone"
+
+# A copy cut short: the game must not start without its save
+mkdir -p "$TMP/full-card"
+cat >"$TMP/full-card/head" <<'FAKE'
+#!/bin/sh
+printf 'half'
+exit 1
+FAKE
+chmod 755 "$TMP/full-card/head"
+ds_game; cp "$DS_OLD" "$SD/Saves/NDS/$DS_STEM.dsv"
+DS_RC=0; ( PATH="$TMP/full-card:$PATH" run_wrapper "$DS_ROM" ) >/dev/null 2>&1 || DS_RC=$?
+[ "$DS_RC" = 1 ] && [ ! -e "$OUT" ] && pass || fail "a failed copy stops the launch"
+check_contains "$DS_LOG" "Could not copy your old save" "and says why"
+[ -z "$(find "$SD/Saves/DSperate" -name "$DS_STEM*" | head -n 1)" ] && pass || fail "and leaves no part of a save"
+run_wrapper "$DS_ROM"
+cmp -s "$(ds_saves)" "$DS_IMG" && pass || fail "the next start imports it after all"
+
 echo "test-wrapper: $((checks - failures))/$checks checks passed"
 [ "$failures" -eq 0 ]
