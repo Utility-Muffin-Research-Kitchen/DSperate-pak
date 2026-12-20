@@ -136,7 +136,9 @@ v4.1.0 can also use a DraStic `.dsv` or RetroArch `.srm`, found in the saves
 folder or beside the ROM. The wrapper names the battery save with `--save`, and
 upstream then skips that search, so the pak never offers or writes another
 emulator's file. Checked on the MLP1 with made-up DraStic saves beside the ROM,
-in `Saves/NDS` and in DraStic's backup folder: none was loaded. With `--saves`
+in `Saves/NDS` and in DraStic's backup folder: none was loaded. The wrapper
+copies an old `.dsv` or `.sram` itself, once, when the game has no save yet
+(`import_old_save` in `pak/scripts/run.sh`), without the footer. With `--saves`
 instead, DSperate used the one beside the ROM, wrote the game's next save into
 it and kept its footer, and asked when there was a `.sav` as well; it never looks
 in the other two folders.

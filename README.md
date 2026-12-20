@@ -13,7 +13,8 @@ DSperate is added as an alternate core for the existing Nintendo DS system, so
 there is no new tile and no app to open. Install this pak and DSperate appears
 in the Nintendo DS core picker, where you choose it per system or per game.
 DraStic stays the default, and existing DraStic choices keep working. DSperate
-keeps its own battery saves and save states, separate from DraStic's.
+keeps its own battery saves and save states, separate from DraStic's. Your
+DraStic saves are copied over the first time you start a game.
 From 3.0.5 the picker also offers **DSperate TATE**, which stacks the two
 screens down the long side of the screen (see [TATE](#tate)).
 
@@ -276,8 +277,31 @@ card's mount path preserves the key.
 Renaming or moving a ROM starts a new identity; it does not silently merge
 progress.
 
-DSperate's saves are raw SRAM in its own format. They are not DraStic or Fun
-DraStic saves, and switching emulators switches saves.
+DSperate keeps its own saves, apart from DraStic's and Fun DraStic's. What you
+play in one doesn't show up in the other afterwards.
+
+### Saves from DraStic and Fun DraStic
+
+The first time you start a game that has no DSperate save yet, DSperate takes
+over your old one. You don't have to rename anything: the save needs the ROM's
+name, with `.dsv` (DraStic) or `.sram` (Fun DraStic) behind it. These places are
+checked, on the card the ROM is on and on the main card:
+
+- `Saves/NDS/`, where Leaf 0.14 keeps Fun DraStic's saves. Put a `.dsv` from
+  somewhere else here too.
+- The ROM's own folder, for a `.dsv`.
+- `.umrk/mlp1/drastic/backup/`, DraStic's folder on a Leaf 0.14 card.
+
+If there is more than one, the newest with something saved in it is used. Your
+old save is only copied, so it stays as it was and the old emulator can still
+use it. If the copy fails, for example because the card is full, the game
+doesn't start and you get a message, so you never begin again by accident.
+
+A save DSperate already has is never replaced. To import an old one after all,
+delete the game's `.sav` in `Saves/DSperate/` first. `dsperate.log` names the
+folder.
+
+Save states don't carry over. Save in the game before you switch.
 
 ### Archives
 
@@ -431,9 +455,9 @@ coordinates are demonstrated on hardware during qualification.
   Nintendo DS emulator, and that packaging is done in Leaf, not here.
 - `.nds` and `.zip` content. `.7z` is not playable; it is refused with an
   on-screen explanation rather than a log-only rejection.
-- DSperate 4.1 and newer can use a DraStic `.dsv` or RetroArch `.srm` it finds,
-  but this pak names its own save file, so it never picks up another emulator's
-  save.
+- DraStic and Fun DraStic saves are copied once, as described under
+  [Saves from DraStic and Fun DraStic](#saves-from-drastic-and-fun-drastic).
+  RetroArch's `.srm` files are not.
 - The v2.0.0 binary passed Wayland dmabuf, orientation, controls, save and
   state faults, suspend/resume and sustained performance on the titles tested.
   Local Pak Rat lifecycle, picker persistence and stylus input checks also pass.
