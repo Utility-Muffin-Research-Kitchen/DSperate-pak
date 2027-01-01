@@ -788,6 +788,45 @@ import_old_save() {
 }
 import_old_save
 
+# --- one window or two -------------------------------------------------------
+# On the RG DS Plus a game gets a window on each panel: the DS's upper screen
+# on the top one, the touch screen on the lower one, which has the digitizer.
+# xylem writes how many screens the running display started with (Leaf's "Use
+# Both Screens") to this file, and only on a board with two. Anything but 2, no
+# file as on the MLP1, and TATE, whose picture is one portrait page, is one
+# window. LEAF_XYLEM_DISPLAY_SCREENS is for the wrapper tests.
+#
+# The command line decides, because it wins over both config files: a config
+# seeded before this has dual_window = false, and it stays the player's. There
+# is no switch for one window, so the per-game file says it, as it does the
+# paths; DSperate would refuse to start with two windows on one display.
+#
+# The app id is the compositor's side of it. Under "dsperate" a window goes to
+# the output it asks for. SDL numbers the lower panel 0 and the top one 1, the
+# reverse of DSperate's own default, so the map below names them. One window
+# would ask for display 0 and land on the lower panel; under an id the
+# compositor doesn't know it goes where every other program's does, the top one.
+#
+# --screen top: a Screen Swap is remembered in the shared config, and a game
+# that started swapped would have its touch screen on the panel without touch.
+#
+# Exported only here, so the notices above keep their own app id.
+SCREENS=""
+read -r SCREENS 2>/dev/null \
+    <"${LEAF_XYLEM_DISPLAY_SCREENS:-/run/xylem/display-screens}" || true
+WINDOWS=1
+[ "$SCREENS" = 2 ] && [ "$TATE" = 0 ] && WINDOWS=2
+if [ "$(ini_get "$GAME_INI" video dual_window)" != false ]; then
+    ini_set "$GAME_INI" video dual_window false || die "cannot set the number of windows"
+fi
+if [ "$WINDOWS" = 2 ]; then
+    export SDL_VIDEO_WAYLAND_WMCLASS=dsperate
+    export DS_DUAL_SCREENS=upper=1,lower=0
+else
+    export SDL_VIDEO_WAYLAND_WMCLASS=dsperate-one-window
+    unset DS_DUAL_SCREENS
+fi
+
 # --- launch ------------------------------------------------------------------
 # Battery saves go to a per-source, per-game file under Saves/DSperate; the
 # states and cache paths were set above. No video sink is named: with
@@ -801,11 +840,12 @@ set -- --config "$GLOBAL_INI" --cache-root-only --single-rom \
        --fullscreen --no-mic \
        --managed-account-dir "$MANAGED_DIR"
 
+[ "$WINDOWS" = 2 ] && set -- "$@" --dual-window --screen top
 [ -n "$ARM9" ] && set -- "$@" --bios9 "$ARM9"
 [ -n "$ARM7" ] && set -- "$@" --bios7 "$ARM7"
 [ -n "$FW" ]   && set -- "$@" --firmware "$FW"
 
-log "launching $BIN for $ROM_REL (saves=$SAVES_DIR states=$STATES_DIR)"
+log "launching $BIN for $ROM_REL (saves=$SAVES_DIR states=$STATES_DIR windows=$WINDOWS)"
 # The snapshot is restored only now, for the emulator itself; the helpers above
 # never saw it.
 restore_ra_account_snapshot
