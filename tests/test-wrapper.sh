@@ -506,11 +506,66 @@ printf '2\n' >"$W_SCREENS"
 win_run "$ROM"
 check_two "two screens again"
 
+# DSperate reads the last line that sets a key, so a second one further down
+# must not bring the second window back.
+printf '1\n' >"$W_SCREENS"
+printf '[video]\ndual_window = false\n\n[audio]\nvolume = 50\n\n[video]\ndual_window = true\n' >"$W_GAME_INI"
+win_run "$ROM"
+if grep -q 'dual_window = true' "$W_GAME_INI"; then fail "a second dual_window line in the game's file wins"; else pass; fi
+check_line "$W_GAME_INI" "volume = 50" "a second [video] section: other settings stay"
+
+# A file saved on Windows ends its lines in CR LF. Its sections and keys are
+# the same ones, and it settles after one launch.
+printf '[video]\r\ncolour = ds\r\ndual_window = true\r\n' >"$W_GAME_INI"
+win_run "$ROM"
+if grep -q 'dual_window = true' "$W_GAME_INI"; then fail "CR LF: the game's file still says two windows"; else pass; fi
+[ "$(grep -c '^\[video\]' "$W_GAME_INI")" = 1 ] && pass || fail "CR LF: a second [video] section was added"
+[ "$(grep -c "^colour = ds$(printf '\r')\$" "$W_GAME_INI")" = 1 ] && pass || fail "CR LF: the player's line changed"
+cp "$W_GAME_INI" "$TMP/windows-crlf.ini"
+win_run "$ROM"
+cmp -s "$W_GAME_INI" "$TMP/windows-crlf.ini" && pass || fail "CR LF: the game's file changes at every launch"
+
+# A Screen Swap with two windows is over when the game ends. DSperate keeps it
+# in the game's own file when that has the key and in the shared one otherwise,
+# where it would reach every one-window game and each new TATE file.
+game_screen() { sed -n 's/^screen = //p' "$W_GAME_INI"; }
+swap_in_game() { sed 's/^screen = .*/screen = bottom/' "$W_GAME_INI" >"$W_GAME_INI.edit" && mv "$W_GAME_INI.edit" "$W_GAME_INI"; }
+printf '[video]\ncolour = ds\n' >"$W_GAME_INI"
+printf '2\n' >"$W_SCREENS"
+win_run "$ROM"
+[ "$(game_screen)" = top ] && pass || fail "two screens: a swap would go to the shared config"
+swap_in_game
+win_run "$ROM"
+[ "$(game_screen)" = top ] && pass || fail "two screens again: the last swap is still there"
+swap_in_game
+printf '1\n' >"$W_SCREENS"
+win_run "$ROM"
+[ -z "$(game_screen)" ] && pass || fail "one screen after a swap with two: starts with '$(game_screen)'"
+if grep -q before_two_windows "$W_GAME_INI"; then fail "the wrapper's note stays in the game's file"; else pass; fi
+# The screen a player picked for one window comes back after two.
+printf '[video]\nscreen = bottom\n' >"$W_GAME_INI"
+printf '2\n' >"$W_SCREENS"
+win_run "$ROM"
+win_run "$ROM"
+printf '1\n' >"$W_SCREENS"
+win_run "$ROM"
+[ "$(game_screen)" = bottom ] && pass || fail "the player's own screen is lost after two windows: '$(game_screen)'"
+cmp -s "$W_INI" "$TMP/windows-true.ini" && pass || fail "a swap with two windows reached the shared config"
+printf '[video]\ncolour = ds\n' >"$W_GAME_INI"
+printf '2\n' >"$W_SCREENS"
+
 # A message before the game starts is a window of its own, on the top panel.
 rm -f "$TMP/windows-notice" "$TMP/windows-notice.video"
 : >"$SD/Roms/NDS/Packed.7z"
 ( DS_NOTICE_OUT="$TMP/windows-notice"; export DS_NOTICE_OUT; win_run "$SD/Roms/NDS/Packed.7z" )
 check_line "$TMP/windows-notice.video" "app_id=unset" "a message keeps its own app id"
+rm -f "$TMP/windows-notice" "$TMP/windows-notice.video"
+( DS_NOTICE_OUT="$TMP/windows-notice"; SDL_VIDEO_WAYLAND_WMCLASS=dsperate; DS_DUAL_SCREENS=upper=0,lower=1
+  export DS_NOTICE_OUT SDL_VIDEO_WAYLAND_WMCLASS DS_DUAL_SCREENS; win_run "$SD/Roms/NDS/Packed.7z" )
+check_line "$TMP/windows-notice.video" "app_id=unset" "a message doesn't take an inherited app id"
+( SDL_VIDEO_WAYLAND_WMCLASS=dsperate; DS_DUAL_SCREENS=upper=0,lower=1
+  export SDL_VIDEO_WAYLAND_WMCLASS DS_DUAL_SCREENS; win_run "$ROM" )
+check_two "inherited window settings"
 rm -f "$SD/Roms/NDS/Packed.7z"
 
 # An MLP1 has no such file: one window, as before.

@@ -459,7 +459,8 @@ upper panel and its touch screen fills the lower one, where you can touch it.
 - **Screen Swap** (hold Select and press Y) exchanges the two pictures. Touch
   doesn't work while they are exchanged: the lower panel, the only one that
   feels a finger, then shows the DS's upper screen. Do it again to get touch
-  back. Every start with both screens on has the pictures the right way round.
+  back. Every start with both screens on has the pictures the right way round, and
+  a swap doesn't change your games on one screen.
 
 ## Display
 
