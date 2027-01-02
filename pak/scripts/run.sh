@@ -75,6 +75,9 @@ elif [ -n "${SDCARD_PATH:-}" ] && [ -n "${PLATFORM:-}" ] &&
      [ -f "$SDCARD_PATH/.system/leaf/platforms/$PLATFORM/launcher/env.sh" ]; then
     . "$SDCARD_PATH/.system/leaf/platforms/$PLATFORM/launcher/env.sh"
 fi
+# How many windows there are, and where, is decided below. An inherited app id
+# would send even a message to the wrong panel.
+unset SDL_VIDEO_WAYLAND_WMCLASS DS_DUAL_SCREENS
 # The account snapshot is per-launch state from the daemon, never durable
 # environment. A value that appears here came from env.sh, which is exactly
 # where credentials must not be, so drop it instead of passing it on.
@@ -266,8 +269,9 @@ fi
 #
 # Set one key in one section, preserving every other line, comment and section.
 # Refuse values DSperate's INI parser cannot represent; required paths must
-# never silently fall back to the ROM directory. Writes through a temp file and
-# renames, so the destination is never left half-written.
+# never silently fall back to the ROM directory. A file saved on Windows keeps
+# its CR LF line ends. Writes through a temp file and renames, so the
+# destination is never left half-written.
 ini_set() {
     _file="$1" _section="$2" _key="$3" _value="$4"
     case "$_value" in
@@ -281,31 +285,32 @@ ini_set() {
     [ -f "$_file" ] || : >"$_file" || return 1
     _tmp="$_file.tmp.$$"
     if DS_INI_VALUE="$_value" awk -v S="$_section" -v K="$_key" '
-        BEGIN { V = ENVIRON["DS_INI_VALUE"]; in_s = 0; have_s = 0; done = 0 }
+        BEGIN { V = ENVIRON["DS_INI_VALUE"]; in_s = 0; have_s = 0; done = 0; cr = "" }
         {
             line = $0
+            cr = sub(/\r$/, "", line) ? "\r" : ""
             if (line ~ /^[ \t]*\[[^]]*\][ \t]*$/) {
-                if (in_s && !done) { print K " = " V; done = 1 }
+                if (in_s && !done) { print K " = " V cr; done = 1 }
                 hdr = line
                 sub(/^[ \t]*\[/, "", hdr)
                 sub(/\][ \t]*$/, "", hdr)
                 gsub(/^[ \t]+|[ \t]+$/, "", hdr)
                 if (hdr == S) { in_s = 1; have_s = 1 } else { in_s = 0 }
-                print line
+                print $0
                 next
             }
             if (in_s) {
                 k = line
                 sub(/=.*/, "", k)
                 gsub(/^[ \t]+|[ \t]+$/, "", k)
-                if (k == K) { print K " = " V; done = 1; next }
+                if (k == K) { print K " = " V cr; done = 1; next }
             }
-            print line
+            print $0
         }
         END {
             if (!done) {
-                if (have_s) { print K " = " V }
-                else { print ""; print "[" S "]"; print K " = " V }
+                if (have_s) { print K " = " V cr }
+                else { print cr; print "[" S "]" cr; print K " = " V cr }
             }
         }
     ' "$_file" >"$_tmp" 2>/dev/null && mv -f "$_tmp" "$_file" 2>/dev/null; then
@@ -335,7 +340,8 @@ read_version() {
     printf '%s' "$_v"
 }
 
-# ini_get FILE SECTION KEY prints the key's value, or nothing when absent.
+# ini_get FILE SECTION KEY prints the key's value, or nothing when absent. The
+# last line that sets the key wins, as in DSperate's own loader.
 ini_get() {
     awk -v S="$2" -v K="$3" '
         BEGIN { in_s = 0 }
@@ -358,9 +364,9 @@ ini_get() {
             v = line
             sub(/^[^=]*=/, "", v)
             gsub(/^[ \t]+|[ \t]+$/, "", v)
-            print v
-            exit
+            found = 1
         }
+        END { if (found) print v }
     ' "$1" 2>/dev/null
 }
 
@@ -389,13 +395,14 @@ ini_unset() {
         BEGIN { n = split(KEYS, ks, " "); for (i = 1; i <= n; i++) drop[ks[i]] = 1; in_s = 0 }
         {
             line = $0
+            sub(/\r$/, "", line)
             if (line ~ /^[ \t]*\[[^]]*\][ \t]*$/) {
                 hdr = line
                 sub(/^[ \t]*\[/, "", hdr)
                 sub(/\][ \t]*$/, "", hdr)
                 gsub(/^[ \t]+|[ \t]+$/, "", hdr)
                 in_s = (hdr == S)
-                print line
+                print $0
                 next
             }
             if (in_s) {
@@ -404,7 +411,7 @@ ini_unset() {
                 gsub(/^[ \t]+|[ \t]+$/, "", k)
                 if (k in drop) next
             }
-            print line
+            print $0
         }
     ' "$_file" >"$_tmp" 2>/dev/null && mv -f "$_tmp" "$_file" 2>/dev/null; then
         :
@@ -788,6 +795,65 @@ import_old_save() {
 }
 import_old_save
 
+# --- one window or two -------------------------------------------------------
+# On the RG DS Plus a game gets a window on each panel: the DS's upper screen
+# on the top one, the touch screen on the lower one, which has the digitizer.
+# xylem writes how many screens the running display started with (Leaf's "Use
+# Both Screens") to this file, and only on a board with two. Anything but 2, no
+# file as on the MLP1, and TATE, whose picture is one portrait page, is one
+# window. LEAF_XYLEM_DISPLAY_SCREENS is for the wrapper tests.
+#
+# The command line decides, because it wins over both config files: a config
+# seeded before this has dual_window = false, and it stays the player's. There
+# is no switch for one window, so the per-game file says it, as it does the
+# paths; DSperate would refuse to start with two windows on one display.
+#
+# The app id is the compositor's side of it. Under "dsperate" a window goes to
+# the output it asks for. SDL numbers the lower panel 0 and the top one 1, the
+# reverse of DSperate's own default, so the map below names them. One window
+# would ask for display 0 and land on the lower panel; under an id the
+# compositor doesn't know it goes where every other program's does, the top one.
+#
+# --screen top: a game that started swapped would have its touch screen on the
+# panel without touch. DSperate also stores every Screen Swap, in the shared
+# config unless the game's own file has the key, and from there it would turn
+# the screens round in all one-window games. So with two windows the game's file
+# gets the key, next to a note of what it held, and the next start of the game
+# puts that back.
+#
+# Exported only here, so the notices above keep their own app id.
+SCREENS=""
+read -r SCREENS 2>/dev/null \
+    <"${LEAF_XYLEM_DISPLAY_SCREENS:-/run/xylem/display-screens}" || true
+WINDOWS=1
+[ "$SCREENS" = 2 ] && [ "$TATE" = 0 ] && WINDOWS=2
+if [ "$(ini_get "$GAME_INI" video dual_window)" != false ]; then
+    ini_set "$GAME_INI" video dual_window false || die "cannot set the number of windows"
+fi
+_screen="$(ini_get "$GAME_INI" leaf screen_before_two_windows)"
+case "$_screen" in
+    '') ;;
+    none) ini_unset "$GAME_INI" video screen || die "cannot reset the main screen" ;;
+    *) ini_set "$GAME_INI" video screen "$_screen" || die "cannot reset the main screen" ;;
+esac
+if [ "$WINDOWS" = 2 ]; then
+    if [ -z "$_screen" ]; then
+        _screen="$(ini_get "$GAME_INI" video screen)"
+        ini_set "$GAME_INI" leaf screen_before_two_windows "${_screen:-none}" ||
+            die "cannot set the main screen"
+    fi
+    ini_set "$GAME_INI" video screen top || die "cannot set the main screen"
+elif [ -n "$_screen" ]; then
+    ini_unset "$GAME_INI" leaf screen_before_two_windows || die "cannot reset the main screen"
+fi
+if [ "$WINDOWS" = 2 ]; then
+    export SDL_VIDEO_WAYLAND_WMCLASS=dsperate
+    export DS_DUAL_SCREENS=upper=1,lower=0
+else
+    export SDL_VIDEO_WAYLAND_WMCLASS=dsperate-one-window
+    unset DS_DUAL_SCREENS
+fi
+
 # --- launch ------------------------------------------------------------------
 # Battery saves go to a per-source, per-game file under Saves/DSperate; the
 # states and cache paths were set above. No video sink is named: with
@@ -801,11 +867,12 @@ set -- --config "$GLOBAL_INI" --cache-root-only --single-rom \
        --fullscreen --no-mic \
        --managed-account-dir "$MANAGED_DIR"
 
+[ "$WINDOWS" = 2 ] && set -- "$@" --dual-window --screen top
 [ -n "$ARM9" ] && set -- "$@" --bios9 "$ARM9"
 [ -n "$ARM7" ] && set -- "$@" --bios7 "$ARM7"
 [ -n "$FW" ]   && set -- "$@" --firmware "$FW"
 
-log "launching $BIN for $ROM_REL (saves=$SAVES_DIR states=$STATES_DIR)"
+log "launching $BIN for $ROM_REL (saves=$SAVES_DIR states=$STATES_DIR windows=$WINDOWS)"
 # The snapshot is restored only now, for the emulator itself; the helpers above
 # never saw it.
 restore_ra_account_snapshot

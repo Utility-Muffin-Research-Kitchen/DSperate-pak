@@ -47,8 +47,15 @@ kernel's `system` heap, in DSperate and in DSperate TATE, and TATE's picture is
 turned the right way. A layout picked in TATE with the hotkey stayed in TATE.
 The folder `make package-leaf` writes started from Leaf's launcher too. Not
 checked for 4.6.0: the controls by hand, suspend and resume, loading a 3.5.0
-save state, RetroAchievements sign-in, Bluetooth sound, a second card, and the
-RG DS Plus.
+save state, RetroAchievements sign-in, Bluetooth sound and a second card.
+
+Checked on an RG DS Plus on 2027-01-01, on a test build of xylem and Leaf 1.0.1
+with both screens in use, started from Leaf's launcher: the right DS screen on
+each panel, touch, the pause menu, saving and loading a state, Screen Swap,
+quitting, and a deep sleep in the middle of a game, after which both pictures
+and touch went on. With Use Both Screens off, and in DSperate TATE, the picture
+is on the upper panel. Touches and buttons were sent by a script, not by hand.
+See [Both screens on the RG DS Plus](#both-screens-on-the-rg-ds-plus).
 
 Measured on the same MLP1 through real Leaf launches, at the normal 60 fps cap,
 over frames 900 to 2400 of each game's boot with no input (frames 1200 to 3000
@@ -435,10 +442,31 @@ the Nintendo DS core picker like DSperate, per system or per game.
   Leaf account, TATE plays without achievements and leaves the account and
   DSperate's sign-in as they are.
 
+## Both screens on the RG DS Plus
+
+The folder `make package-leaf` writes is the same for the MLP1 and the RG DS
+Plus. On an RG DS Plus that uses both screens, the DS's upper screen fills the
+upper panel and its touch screen fills the lower one, where you can touch it.
+
+- You don't set this up. Leaf decides it every time you start a game, from
+  **Use Both Screens** in Leaf's settings. With that off, DSperate shows both
+  DS screens together on the upper panel, in the layout you picked.
+- DSperate TATE always uses the upper panel only.
+- `dual_window` in your `dsperate.ini` has no effect in Leaf, and Leaf leaves
+  that line as it is.
+- With both screens on, the layout hotkey does nothing, because each panel
+  shows one whole DS screen.
+- **Screen Swap** (hold Select and press Y) exchanges the two pictures. Touch
+  doesn't work while they are exchanged: the lower panel, the only one that
+  feels a finger, then shows the DS's upper screen. Do it again to get touch
+  back. Every start with both screens on has the pictures the right way round, and
+  a swap doesn't change your games on one screen.
+
 ## Display
 
-Leaf runs under Weston on the MLP1. The wrapper starts DSperate as a single
-fullscreen Wayland window and leaves the panel transform to Weston. On xylem,
+Leaf runs under Weston. The wrapper starts DSperate as one fullscreen Wayland
+window, or as two on an RG DS Plus that uses both screens, and leaves the panel
+transform to Weston. On xylem,
 when the launcher names no display, the wrapper defaults to Wayland display
 `wayland-1` in `/run/xylem/xdg`, and names a dma-buf heap only when the kernel
 has `system-uncached`, which xylem's does not. DSperate turns its own picture

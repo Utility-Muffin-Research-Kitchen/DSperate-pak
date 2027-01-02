@@ -30,7 +30,7 @@ check_line() {
 
 # What Jawaka sets per launch: the launching core and the screen. A value
 # inherited from the shell running the tests must not choose for them.
-unset JAWAKA_GAME_CORE_ID LEAF_DISPLAY_OUTPUT
+unset JAWAKA_GAME_CORE_ID LEAF_DISPLAY_OUTPUT DS_DUAL_SCREENS SDL_VIDEO_WAYLAND_WMCLASS
 
 SD="$TMP/sd"
 PAK="$TMP/DSperate.pak"
@@ -63,14 +63,16 @@ for v in UMRK_RA_ACCOUNT_VERSION UMRK_RA_ACCOUNT_STATE UMRK_RA_ACCOUNT_USERNAME 
 done
 printf '%s\n' "$SDL_VIDEODRIVER" "${DS_ROTATE-unset}" "heap=${DS_DMA_HEAP-unset}" \
     "display=${WAYLAND_DISPLAY-unset}" "runtime=${XDG_RUNTIME_DIR-unset}" \
-    "audio_sdl=${DS_AUDIO_SDL-unset}" >"$DS_FAKE_OUT.video"
+    "audio_sdl=${DS_AUDIO_SDL-unset}" "app_id=${SDL_VIDEO_WAYLAND_WMCLASS-unset}" \
+    "dual_screens=${DS_DUAL_SCREENS-unset}" >"$DS_FAKE_OUT.video"
 FAKE
 cat >"$PAK/bin/dsperate-notice" <<'FAKE'
 #!/bin/sh
 [ -n "${DS_NOTICE_OUT:-}" ] || exit 0
 : >"$DS_NOTICE_OUT"
 for a in "$@"; do printf '%s\n' "$a" >>"$DS_NOTICE_OUT"; done
-printf '%s\n' "display=$WAYLAND_DISPLAY" "runtime=$XDG_RUNTIME_DIR" >"$DS_NOTICE_OUT.video"
+printf '%s\n' "display=$WAYLAND_DISPLAY" "runtime=$XDG_RUNTIME_DIR" \
+    "app_id=${SDL_VIDEO_WAYLAND_WMCLASS-unset}" >"$DS_NOTICE_OUT.video"
 exit 0
 FAKE
 chmod 755 "$PAK/scripts/run.sh" "$PAK/bin/dsperate" "$PAK/bin/dsperate-notice"
@@ -100,6 +102,7 @@ run_wrapper() {
     XDG_RUNTIME_DIR="${TEST_XDG_RUNTIME-$TMP/run}" \
     WAYLAND_DISPLAY="${TEST_WAYLAND-}" \
     DS_DMA_HEAP_DIR="${TEST_HEAPS:-$TMP/heaps-xylem}" \
+    LEAF_XYLEM_DISPLAY_SCREENS="${TEST_SCREENS:-$TMP/no-display-screens}" \
     sh "${TEST_SCRIPT:-$PAK/scripts/run.sh}" "$@"
 }
 
@@ -427,6 +430,149 @@ run_wrapper "$ROM"
 [ "$(sed -n 2p "$OUT.video")" = unset ] && pass || fail "plain DSperate does not turn the picture"
 ( JAWAKA_GAME_CORE_ID=dsperate; export JAWAKA_GAME_CORE_ID; run_wrapper "$ROM" )
 [ "$(sed -n 2p "$OUT.video")" = unset ] && pass || fail "core id dsperate is plain DSperate"
+
+# --- one window or two -------------------------------------------------------
+# xylem writes how many screens the running display started with, on the
+# RG DS Plus only. With 2 a game gets a window per panel, whatever the config
+# says; otherwise, and for TATE, one, under an app id of its own so the
+# compositor puts it on the top panel. The player's config is never written.
+W_USERDATA="$SD/.userdata/rgdsplus-windows"
+W_INI="$W_USERDATA/dsperate/dsperate.ini"
+W_SCREENS="$TMP/display-screens"
+win_run() {
+    rm -f "$OUT" "$OUT.video"
+    ( TEST_PLATFORM=rgdsplus TEST_USERDATA="$W_USERDATA" TEST_SCREENS="$W_SCREENS"; run_wrapper "$@" )
+}
+win_game_ini() { printf '%s' "$(cat "$OUT.xdg")/dsperate/games/Game (USA).ini"; }
+check_two() {
+    check_line "$OUT" "--dual-window" "$1: two windows"
+    [ "$(sed -n '/^--screen$/{n;p;}' "$OUT")" = top ] && pass || fail "$1: starts with the touch screen on the lower panel"
+    check_line "$OUT.video" "app_id=dsperate" "$1: the app id the compositor places by panel"
+    check_line "$OUT.video" "dual_screens=upper=1,lower=0" "$1: upper screen on the top panel"
+}
+check_one() {
+    if grep -q -e '^--dual-window$' -e '^--screen$' "$OUT"; then fail "$1: one window"; else pass; fi
+    check_line "$OUT.video" "app_id=dsperate-one-window" "$1: an app id the compositor does not place"
+    check_line "$OUT.video" "dual_screens=unset" "$1: no panel map"
+    check_line "$(win_game_ini)" "dual_window = false" "$1: the game's file says one window"
+}
+
+# A config from before this, edited by the player, is enough for two windows.
+mkdir -p "$W_USERDATA/dsperate"
+sed 's/^stick_deadzone = 12000$/stick_deadzone = 777/' "$REPO_ROOT/pak/defaults/dsperate.ini" >"$W_INI"
+printf '%s\n' "$SHIPPED_VERSION" >"$W_USERDATA/dsperate/.umrk-defaults-version"
+check_line "$W_INI" "dual_window = false" "the seeded config says one window"
+cp "$W_INI" "$TMP/windows-before.ini"
+printf '2\n' >"$W_SCREENS"
+win_run "$ROM"
+check_two "two screens"
+[ "$(tail -n 1 "$OUT")" = "$ROM" ] && pass || fail "two screens: content path is the last argument"
+[ "$(sed -n 2p "$OUT.video")" = unset ] && pass || fail "two screens: the picture is not turned"
+check_line "$OUT.video" "heap=unset" "two screens: the dmabuf heap is DSperate's choice"
+W_TWO_SAVE="$(sed -n '/^--save$/{n;p;}' "$OUT")"
+cmp -s "$W_INI" "$TMP/windows-before.ini" && pass || fail "two screens changed the player's config"
+
+# TATE is one portrait picture, on both screens too.
+( JAWAKA_GAME_CORE_ID=dsperate_tate; export JAWAKA_GAME_CORE_ID; win_run "$ROM" )
+check_one "TATE with two screens"
+[ "$(sed -n 2p "$OUT.video")" = 270 ] && pass || fail "TATE with two screens turns the picture"
+
+# The setting off, no file, and a file that says nothing known.
+for screens in 1 "" junk 22; do
+    printf '%s\n' "$screens" >"$W_SCREENS"
+    win_run "$ROM"
+    check_one "screens '$screens'"
+done
+[ "$(sed -n '/^--save$/{n;p;}' "$OUT")" = "$W_TWO_SAVE" ] && pass || fail "one and two windows share the battery save"
+rm -f "$W_SCREENS"
+win_run "$ROM" 2>"$TMP/windows.err"
+check_one "no screens file"
+[ ! -s "$TMP/windows.err" ] && pass || fail "no screens file: $(cat "$TMP/windows.err")"
+cmp -s "$W_INI" "$TMP/windows-before.ini" && pass || fail "one screen changed the player's config"
+
+# A game's own file keeps what the player has in it, and a config that asks for
+# two windows doesn't stop a launch on one screen: DSperate would refuse it.
+sed 's/^dual_window = false$/dual_window = true/' "$W_INI" >"$W_INI.edit"
+mv "$W_INI.edit" "$W_INI"
+cp "$W_INI" "$TMP/windows-true.ini"
+W_GAME_INI="$(win_game_ini)"
+printf '[video]\ncolour = ds\ndual_window = true\n' >"$W_GAME_INI"
+win_run "$ROM"
+check_one "one screen, config says two"
+check_line "$W_GAME_INI" "colour = ds" "the game's own settings stay"
+[ "$(grep -c '^dual_window' "$W_GAME_INI")" = 1 ] && pass || fail "the number of windows is in the game's file twice"
+cmp -s "$W_INI" "$TMP/windows-true.ini" && pass || fail "one screen changed a config that says two"
+printf '2\n' >"$W_SCREENS"
+win_run "$ROM"
+check_two "two screens again"
+
+# DSperate reads the last line that sets a key, so a second one further down
+# must not bring the second window back.
+printf '1\n' >"$W_SCREENS"
+printf '[video]\ndual_window = false\n\n[audio]\nvolume = 50\n\n[video]\ndual_window = true\n' >"$W_GAME_INI"
+win_run "$ROM"
+if grep -q 'dual_window = true' "$W_GAME_INI"; then fail "a second dual_window line in the game's file wins"; else pass; fi
+check_line "$W_GAME_INI" "volume = 50" "a second [video] section: other settings stay"
+
+# A file saved on Windows ends its lines in CR LF. Its sections and keys are
+# the same ones, and it settles after one launch.
+printf '[video]\r\ncolour = ds\r\ndual_window = true\r\n' >"$W_GAME_INI"
+win_run "$ROM"
+if grep -q 'dual_window = true' "$W_GAME_INI"; then fail "CR LF: the game's file still says two windows"; else pass; fi
+[ "$(grep -c '^\[video\]' "$W_GAME_INI")" = 1 ] && pass || fail "CR LF: a second [video] section was added"
+[ "$(grep -c "^colour = ds$(printf '\r')\$" "$W_GAME_INI")" = 1 ] && pass || fail "CR LF: the player's line changed"
+cp "$W_GAME_INI" "$TMP/windows-crlf.ini"
+win_run "$ROM"
+cmp -s "$W_GAME_INI" "$TMP/windows-crlf.ini" && pass || fail "CR LF: the game's file changes at every launch"
+
+# A Screen Swap with two windows is over when the game ends. DSperate keeps it
+# in the game's own file when that has the key and in the shared one otherwise,
+# where it would reach every one-window game and each new TATE file.
+game_screen() { sed -n 's/^screen = //p' "$W_GAME_INI"; }
+swap_in_game() { sed 's/^screen = .*/screen = bottom/' "$W_GAME_INI" >"$W_GAME_INI.edit" && mv "$W_GAME_INI.edit" "$W_GAME_INI"; }
+printf '[video]\ncolour = ds\n' >"$W_GAME_INI"
+printf '2\n' >"$W_SCREENS"
+win_run "$ROM"
+[ "$(game_screen)" = top ] && pass || fail "two screens: a swap would go to the shared config"
+swap_in_game
+win_run "$ROM"
+[ "$(game_screen)" = top ] && pass || fail "two screens again: the last swap is still there"
+swap_in_game
+printf '1\n' >"$W_SCREENS"
+win_run "$ROM"
+[ -z "$(game_screen)" ] && pass || fail "one screen after a swap with two: starts with '$(game_screen)'"
+if grep -q before_two_windows "$W_GAME_INI"; then fail "the wrapper's note stays in the game's file"; else pass; fi
+# The screen a player picked for one window comes back after two.
+printf '[video]\nscreen = bottom\n' >"$W_GAME_INI"
+printf '2\n' >"$W_SCREENS"
+win_run "$ROM"
+win_run "$ROM"
+printf '1\n' >"$W_SCREENS"
+win_run "$ROM"
+[ "$(game_screen)" = bottom ] && pass || fail "the player's own screen is lost after two windows: '$(game_screen)'"
+cmp -s "$W_INI" "$TMP/windows-true.ini" && pass || fail "a swap with two windows reached the shared config"
+printf '[video]\ncolour = ds\n' >"$W_GAME_INI"
+printf '2\n' >"$W_SCREENS"
+
+# A message before the game starts is a window of its own, on the top panel.
+rm -f "$TMP/windows-notice" "$TMP/windows-notice.video"
+: >"$SD/Roms/NDS/Packed.7z"
+( DS_NOTICE_OUT="$TMP/windows-notice"; export DS_NOTICE_OUT; win_run "$SD/Roms/NDS/Packed.7z" )
+check_line "$TMP/windows-notice.video" "app_id=unset" "a message keeps its own app id"
+rm -f "$TMP/windows-notice" "$TMP/windows-notice.video"
+( DS_NOTICE_OUT="$TMP/windows-notice"; SDL_VIDEO_WAYLAND_WMCLASS=dsperate; DS_DUAL_SCREENS=upper=0,lower=1
+  export DS_NOTICE_OUT SDL_VIDEO_WAYLAND_WMCLASS DS_DUAL_SCREENS; win_run "$SD/Roms/NDS/Packed.7z" )
+check_line "$TMP/windows-notice.video" "app_id=unset" "a message doesn't take an inherited app id"
+( SDL_VIDEO_WAYLAND_WMCLASS=dsperate; DS_DUAL_SCREENS=upper=0,lower=1
+  export SDL_VIDEO_WAYLAND_WMCLASS DS_DUAL_SCREENS; win_run "$ROM" )
+check_two "inherited window settings"
+rm -f "$SD/Roms/NDS/Packed.7z"
+
+# An MLP1 has no such file: one window, as before.
+rm -f "$OUT" "$OUT.video"
+run_wrapper "$ROM"
+check_one "MLP1"
+check_line "$GLOBAL_INI" "dual_window = false" "MLP1: the config is as seeded"
 
 # --- archive policy and visible errors ---------------------------------------
 # A launch that cannot proceed shows the notice instead of exiting silently.
